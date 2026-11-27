@@ -39,11 +39,11 @@ python3 runner.py --search
 
 Both scripts accept `--config` and `--runs`. The runner requires the runs directory to be a direct child of this project's `verilog/`, so the fixed Tcl relative paths resolve correctly. The default location is `verilog/runs-l3-space/<candidate-id>/`. Run only one runner at a time to avoid shared Mill and JasperGold state conflicts.
 
-The runner invokes `coupledL2Verification.ParamVerifyTop` directly with the complete `key=value` candidate and an output path. `AutoVerify` forwards the same arguments to that entry point. For standalone generation, `make -C Chisel verify` uses valid default geometry with L2 sets=4 and L3 sets=8. This standalone default does not change the search baseline or ordering. The root repository's indexed `make verify` flow is separate from this search.
+The runner invokes `coupledL2Verification.ParamVerifyTop` with all 16 parameters as `key=value` arguments and an output path. From this directory, `make -C Chisel verify` processes one ordered candidate, and `make -C Chisel auto` runs the ordered search with recheck. The root repository's indexed `make verify` flow is separate from this search.
 
 ## Parameters and ordering
 
-`search.json` is the sole search-space configuration. It accepts 16 known parameter keys and integer ranges defined by `min + n*step <= max`. Missing keys use `search.py` baseline values. `search.max_candidates=0` removes the candidate limit. A nonzero limit counts statically eligible candidates, excluding bulk static pruning.
+`search.json` is the sole search-space configuration. It accepts 16 known parameter keys and integer ranges defined by `min + n*step <= max`. Missing keys use `search.py` baseline values. The default configuration lists set counts in steps of two, and the static filter keeps powers of two. `search.max_candidates=0` removes the candidate limit. A nonzero limit counts statically eligible candidates, excluding bulk static pruning.
 
 | Keys | Meaning |
 | --- | --- |
@@ -72,7 +72,7 @@ The search filters per-parameter values and partitions valid domains by RAM widt
 
 ## Parameter checks
 
-Only `param_*` properties are selected for proof. The fixed Tcl also exports the names of excluded internal checks. `runner.expected_manifest` derives the exact required assertions and covers from each candidate's geometry.
+Parameter assertions are enabled once reset has been sampled on a clock edge. Cover properties check reachability individually. JasperGold selects the `param_*` assertions and covers. The fixed Tcl also exports the names of excluded internal checks. `runner.expected_manifest` derives the exact required assertions and covers from each candidate's geometry.
 
 Message Generator checks observe its live directory rows, address commits, transaction allocation, outstanding Acquire addresses, and A/C/D channels. They retain the `__l1_*` suffixes used by the search interface. L2 and L3 checks observe the cache directories, ordinary MSHRs, address decoding, and channel transfers. The `param_mshr_progress` properties check allocation safety; they do not establish eventual completion.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ordered candidate search and complete formal-result accounting."""
+"""Order parameter candidates and summarize verification evidence."""
 
 import argparse
 import hashlib

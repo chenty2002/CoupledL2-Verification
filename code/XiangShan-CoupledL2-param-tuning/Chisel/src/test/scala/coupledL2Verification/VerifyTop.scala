@@ -2,10 +2,11 @@ package coupledL2Verification
 
 import chisel3._
 import circt.stage.ChiselStage
-import chisel3.ltl._
+import chisel3.experimental.SourceInfo
+import chisel3.ltl.{AssertProperty, CoverProperty}
 import chisel3.util._
 import chisel3.util.experimental.BoringUtils
-import chiselFv._
+import chiselFv.ResetCounter
 import coupledL2._
 import coupledL2.MetaData._
 import coupledL2.tl2tl.{Slice => L2Slice, _}
@@ -50,7 +51,7 @@ case class TuningParams(
   }
 }
 
-class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
+class VerifyTop(tuning: TuningParams)
                (implicit p: Parameters) extends LazyModule {
   require(tuning.l3Sets > tuning.l2Sets,
     "l3.sets must be > l2.sets (larger L3 set-index space)")
@@ -165,7 +166,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       TLLogger(s"MEM_L3", !cacheParams.FPGAPlatform && cacheParams.enableTLLog) :=*
       l3.node :=* xbar
 
-  lazy val module = new LazyModuleImp(this) with Formal {
+  lazy val module = new LazyModuleImp(this) {
     coupledL2.foreach { l2 =>
       l2.module.io.debugTopDown <> DontCare
       l2.module.io.hartId := DontCare
@@ -191,11 +192,22 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       dontTouch(generator.module.io)
     }
 
+    // Enable parameter assertions after reset has been sampled on a clock edge.
+    private val resetCounter = Module(new ResetCounter)
+    resetCounter.io.clk := clock
+    resetCounter.io.reset := reset
+
+    private def paramAssert(condition: Bool, label: String)(implicit sourceInfo: SourceInfo): Unit = {
+      when(resetCounter.io.notChaos) {
+        AssertProperty(condition, label)
+      }
+    }
+
     def checkSlice(slice: L2Slice, layer: String, index: Int,
                    ways: Int, sets: Int, mshrs: Int): Unit = {
       val tagWrite = BoringUtils.bore(slice.directory.io.tagWReq)
       // A valid tag write must select a configured way.
-      fvAssert(!tagWrite.valid || tagWrite.bits.way < ways.U,
+      paramAssert(!tagWrite.valid || tagWrite.bits.way < ways.U,
         s"param_way_index__${layer}_$index")
 
       val tags = BoringUtils.bore(slice.directoryTest.io.tagArray)
@@ -207,13 +219,13 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       val writtenWay = RegNext(tagWrite.bits.way)
       // A tag write must preserve the other ways in its set.
       for (way <- 0 until ways) {
-        fvAssert(!wrote || writtenWay === way.U ||
+        paramAssert(!wrote || writtenWay === way.U ||
           tags(writtenSet)(way) === oldTags(way),
           s"param_way_isolation__${layer}_${index}_$way")
       }
       // Two live ways in the observed set must have different tags.
       for (left <- 0 until ways; right <- left + 1 until ways) {
-        fvAssert(states(selectedSet)(left) === INVALID ||
+        paramAssert(states(selectedSet)(left) === INVALID ||
           states(selectedSet)(right) === INVALID ||
           tags(selectedSet)(left) =/= tags(selectedSet)(right),
           s"param_unique_live_tag__${layer}_${index}_${left}_$right")
@@ -227,11 +239,11 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       val taskReady = BoringUtils.bore(slice.sinkA.io.task.ready)
       // Cover an internal request handshake for every configured set.
       for (set <- 0 until sets) {
-        chisel3.ltl.CoverProperty(taskValid && taskReady && selectedSet === set.U,
+        CoverProperty(taskValid && taskReady && selectedSet === set.U,
           s"param_cover_set__${layer}_${index}_$set")
       }
       // Cover ways 0 and 1 being live in the observed set.
-      chisel3.ltl.CoverProperty(
+      CoverProperty(
         states(selectedSet)(0) =/= INVALID && states(selectedSet)(1) =/= INVALID,
         s"param_cover_two_ways__${layer}_$index")
       val task = slice.sinkA.io.task
@@ -243,7 +255,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
          taskTag === (address >> (log2Ceil(sets) + 1)).asUInt &&
          taskOff === address(0))
       // On an A handshake, task set/tag/offset must match the address split.
-      fvAssert(decodedA, s"param_address_decode__${layer}_$index")
+      paramAssert(decodedA, s"param_address_decode__${layer}_$index")
 
       val outA = slice.io.out.a
       val outValid = BoringUtils.bore(outA.valid)
@@ -252,13 +264,13 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
         (outBits.opcode === TLMessages.AcquireBlock ||
          outBits.opcode === TLMessages.AcquirePerm)
       // A valid AcquireBlock/AcquirePerm must be aligned to a two-byte block.
-      fvAssert(!blockRequest || outBits.address(0) === 0.U,
+      paramAssert(!blockRequest || outBits.address(0) === 0.U,
         s"param_block_boundary__${layer}_$index")
       // Block Acquires use size=1, a two-byte transfer.
-      fvAssert(!blockRequest || outBits.size === 1.U,
+      paramAssert(!blockRequest || outBits.size === 1.U,
         s"param_block_size__${layer}_$index")
       // Block Acquires use mask=1 on the one-byte beat.
-      fvAssert(!blockRequest || outBits.mask === 1.U,
+      paramAssert(!blockRequest || outBits.mask === 1.U,
         s"param_beat_shape__${layer}_$index")
 
       val slots = (0 until mshrs).map { i =>
@@ -268,27 +280,27 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       }
       val occupied = PopCount(slots.map(_._1))
       // The observed ordinary MSHR occupancy must fit the configured count.
-      fvAssert(occupied <= mshrs.U, s"param_mshr_capacity__${layer}_$index")
+      paramAssert(occupied <= mshrs.U, s"param_mshr_capacity__${layer}_$index")
       val alloc = BoringUtils.bore(slice.mshrCtl.io.fromMainPipe.mshr_alloc_s3.valid)
       val allocId = BoringUtils.bore(slice.mshrCtl.io.toMainPipe.mshr_alloc_ptr)
       // Check allocation range and a free target slot, without eventual completion.
-      fvAssert(!alloc || (allocId < mshrs.U && !VecInit(slots.map(_._1))(allocId)),
+      paramAssert(!alloc || (allocId < mshrs.U && !VecInit(slots.map(_._1))(allocId)),
         s"param_mshr_progress__${layer}_$index")
       if (layer == "l2") {
         val allocation = BoringUtils.bore(slice.mshrCtl.io.fromMainPipe.mshr_alloc_s3)
         // Cover this L2 allocating an MSHR for an A-channel directory miss.
-        chisel3.ltl.CoverProperty(allocation.valid && allocation.bits.task.fromA &&
+        CoverProperty(allocation.valid && allocation.bits.task.fromA &&
           !allocation.bits.dirResult.hit, s"param_cover_miss__l2_$index")
       }
       // Two valid MSHRs must not track the same set/tag.
       for (left <- 0 until mshrs; right <- left + 1 until mshrs) {
         val (validA, setA, tagA) = slots(left)
         val (validB, setB, tagB) = slots(right)
-        fvAssert(!(validA && validB && setA === setB && tagA === tagB),
+        paramAssert(!(validA && validB && setA === setB && tagA === tagB),
           s"param_mshr_unique__${layer}_${index}_${left}_$right")
       }
       // Cover at least two ordinary MSHRs being valid together.
-      chisel3.ltl.CoverProperty(occupied >= 2.U,
+      CoverProperty(occupied >= 2.U,
         s"param_cover_two_mshrs__${layer}_$index")
 
       val aValid = BoringUtils.bore(slice.io.out.a.valid)
@@ -297,7 +309,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       val stalled = RegNext(aValid && !aReady, false.B)
       val previous = RegNext(aBits)
       // Keep A valid and its payload stable after a stalled cycle.
-      fvAssert(!stalled || (aValid && aBits === previous),
+      paramAssert(!stalled || (aValid && aBits === previous),
         s"param_beat_stable__${layer}_$index")
       val cValid = BoringUtils.bore(slice.io.out.c.valid)
       val cReady = BoringUtils.bore(slice.io.out.c.ready)
@@ -305,10 +317,10 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       val cStalled = RegNext(cValid && !cReady, false.B)
       val cPrevious = RegNext(cBits.asUInt)
       // Keep C valid and its payload stable after a stalled cycle.
-      fvAssert(!cStalled || (cValid && cBits.asUInt === cPrevious),
+      paramAssert(!cStalled || (cValid && cBits.asUInt === cPrevious),
         s"param_beat_stable__${layer}_${index}_c")
       // Valid C messages must transfer at most two bytes.
-      fvAssert(!cValid || cBits.size <= 1.U,
+      paramAssert(!cValid || cBits.size <= 1.U,
         s"param_beat_shape__${layer}_${index}_c")
       val dValid = BoringUtils.bore(slice.io.in.d.valid)
       val dReady = BoringUtils.bore(slice.io.in.d.ready)
@@ -316,10 +328,10 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       val dStalled = RegNext(dValid && !dReady, false.B)
       val dPrevious = RegNext(dBits.asUInt)
       // Keep D valid and its payload stable after a stalled cycle.
-      fvAssert(!dStalled || (dValid && dBits.asUInt === dPrevious),
+      paramAssert(!dStalled || (dValid && dBits.asUInt === dPrevious),
         s"param_beat_stable__${layer}_${index}_d")
       // Valid D messages must transfer at most two bytes.
-      fvAssert(!dValid || dBits.size <= 1.U,
+      paramAssert(!dValid || dBits.size <= 1.U,
         s"param_beat_shape__${layer}_${index}_d")
     }
 
@@ -346,7 +358,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       def addressSet(address: UInt): UInt = address(log2Ceil(sets), 1)
       val selectedSet = addressSet(io(index).inputAddr)
 
-      fvAssert(!commit || commitLine < lines.U, s"param_way_index__l1_$index")
+      paramAssert(!commit || commitLine < lines.U, s"param_way_index__l1_$index")
       val writesAddress = commit && bufferPermissions(commitIndex) =/= 0.U && !valid(commitLine)
       val wrote = RegNext(writesAddress, false.B)
       val writtenLine = RegNext(commitLine)
@@ -354,70 +366,70 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       // Only the selected row can change its stored address during a directory commit.
       for (way <- 0 until ways) {
         val row = (writtenLine / ways.U) * ways.U + way.U
-        fvAssert(!wrote || writtenLine === row || addresses(row) === oldAddresses(row),
+        paramAssert(!wrote || writtenLine === row || addresses(row) === oldAddresses(row),
           s"param_way_isolation__l1_${index}_$way")
       }
       for (left <- 0 until ways; right <- left + 1 until ways) {
         val a = selectedSet * ways.U + left.U
         val b = selectedSet * ways.U + right.U
-        fvAssert(!valid(a) || !valid(b) || addresses(a) =/= addresses(b),
+        paramAssert(!valid(a) || !valid(b) || addresses(a) =/= addresses(b),
           s"param_unique_live_tag__l1_${index}_${left}_$right")
       }
       for (set <- 0 until sets) {
-        chisel3.ltl.CoverProperty((allocate || explicitRelease) && selectedSet === set.U,
+        CoverProperty((allocate || explicitRelease) && selectedSet === set.U,
           s"param_cover_set__l1_${index}_$set")
       }
-      chisel3.ltl.CoverProperty(valid(selectedSet * ways.U) &&
+      CoverProperty(valid(selectedSet * ways.U) &&
         valid(selectedSet * ways.U + 1.U), s"param_cover_two_ways__l1_$index")
       val allocated = RegNext(allocate, false.B)
       val allocatedIndex = RegNext(allocationIndex)
       val allocatedAddress = RegNext((io(index).inputAddr >> 1) << 1)
       val rowsMatchSets = (0 until lines).map(row =>
         !valid(row) || (addressSet(addresses(row)) === (row / ways).U && addresses(row)(0) === 0.U))
-      fvAssert((!allocated || requestAddresses(allocatedIndex) === allocatedAddress) &&
+      paramAssert((!allocated || requestAddresses(allocatedIndex) === allocatedAddress) &&
         rowsMatchSets.reduce(_ && _), s"param_address_decode__l1_$index")
 
       val occupied = PopCount(busy)
-      fvAssert(occupied <= entries.U, s"param_mshr_capacity__l1_$index")
+      paramAssert(occupied <= entries.U, s"param_mshr_capacity__l1_$index")
       // Allocation safety only; this property does not require eventual completion.
-      fvAssert(!(allocate || explicitRelease) ||
+      paramAssert(!(allocate || explicitRelease) ||
         (allocationIndex < entries.U && !busy(allocationIndex)),
         s"param_mshr_progress__l1_$index")
       for (left <- 0 until entries; right <- left + 1 until entries) {
-        fvAssert(states(left) === 0.U || states(right) === 0.U ||
+        paramAssert(states(left) === 0.U || states(right) === 0.U ||
           requestAddresses(left) =/= requestAddresses(right),
           s"param_mshr_unique__l1_${index}_${left}_$right")
       }
-      chisel3.ltl.CoverProperty(occupied >= 2.U, s"param_cover_two_mshrs__l1_$index")
+      CoverProperty(occupied >= 2.U, s"param_cover_two_mshrs__l1_$index")
 
       val aValid = BoringUtils.bore(m.out.a.valid)
       val aReady = BoringUtils.bore(m.out.a.ready)
       val aBits = BoringUtils.bore(m.out.a.bits)
       val acquire = aValid && (aBits.opcode === TLMessages.AcquireBlock ||
         aBits.opcode === TLMessages.AcquirePerm)
-      fvAssert(!acquire || aBits.address(0) === 0.U, s"param_block_boundary__l1_$index")
-      fvAssert(!acquire || aBits.size === 1.U, s"param_block_size__l1_$index")
-      fvAssert(!acquire || aBits.mask === 1.U, s"param_beat_shape__l1_$index")
+      paramAssert(!acquire || aBits.address(0) === 0.U, s"param_block_boundary__l1_$index")
+      paramAssert(!acquire || aBits.size === 1.U, s"param_block_size__l1_$index")
+      paramAssert(!acquire || aBits.mask === 1.U, s"param_beat_shape__l1_$index")
       val aStalled = RegNext(aValid && !aReady, false.B)
       val aPrevious = RegNext(aBits.asUInt)
-      fvAssert(!aStalled || (aValid && aBits.asUInt === aPrevious),
+      paramAssert(!aStalled || (aValid && aBits.asUInt === aPrevious),
         s"param_beat_stable__l1_$index")
       val cValid = BoringUtils.bore(m.out.c.valid)
       val cReady = BoringUtils.bore(m.out.c.ready)
       val cBits = BoringUtils.bore(m.out.c.bits)
       val cStalled = RegNext(cValid && !cReady, false.B)
       val cPrevious = RegNext(cBits.asUInt)
-      fvAssert(!cStalled || (cValid && cBits.asUInt === cPrevious),
+      paramAssert(!cStalled || (cValid && cBits.asUInt === cPrevious),
         s"param_beat_stable__l1_${index}_c")
-      fvAssert(!cValid || cBits.size <= 1.U, s"param_beat_shape__l1_${index}_c")
+      paramAssert(!cValid || cBits.size <= 1.U, s"param_beat_shape__l1_${index}_c")
       val dValid = BoringUtils.bore(m.out.d.valid)
       val dReady = BoringUtils.bore(m.out.d.ready)
       val dBits = BoringUtils.bore(m.out.d.bits)
       val dStalled = RegNext(dValid && !dReady, false.B)
       val dPrevious = RegNext(dBits.asUInt)
-      fvAssert(!dStalled || (dValid && dBits.asUInt === dPrevious),
+      paramAssert(!dStalled || (dValid && dBits.asUInt === dPrevious),
         s"param_beat_stable__l1_${index}_d")
-      fvAssert(!dValid || dBits.size <= 1.U, s"param_beat_shape__l1_${index}_d")
+      paramAssert(!dValid || dBits.size <= 1.U, s"param_beat_shape__l1_${index}_d")
     }
     messageGenerators.zipWithIndex.foreach { case (generator, i) => checkGenerator(generator, i) }
 
@@ -437,7 +449,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     val l3Address = BoringUtils.bore(l3InA.bits.address)
     val l3Set = l3Address(log2Ceil(tuning.l3Sets), 1)
     // A valid L3 tag write must select a configured way.
-    fvAssert(!l3TagWrite.valid || l3TagWrite.bits.way < tuning.l3Ways.U,
+    paramAssert(!l3TagWrite.valid || l3TagWrite.bits.way < tuning.l3Ways.U,
       "param_way_index__l3")
     val l3OldTags = RegNext(l3Tags(l3TagWrite.bits.set))
     val l3Wrote = RegNext(l3TagWrite.valid, false.B)
@@ -445,31 +457,31 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     val l3WrittenWay = RegNext(l3TagWrite.bits.way)
     // A tag write must preserve the other ways in its set.
     for (way <- 0 until tuning.l3Ways) {
-      fvAssert(!l3Wrote || l3WrittenWay === way.U ||
+      paramAssert(!l3Wrote || l3WrittenWay === way.U ||
         l3Tags(l3WrittenSet)(way) === l3OldTags(way),
         s"param_way_isolation__l3_$way")
     }
     // Two live ways in the observed set must have different tags.
     for (left <- 0 until tuning.l3Ways; right <- left + 1 until tuning.l3Ways) {
-      fvAssert(l3States(l3Set)(left).state === 0.U ||
+      paramAssert(l3States(l3Set)(left).state === 0.U ||
         l3States(l3Set)(right).state === 0.U ||
         l3Tags(l3Set)(left) =/= l3Tags(l3Set)(right),
         s"param_unique_live_tag__l3_${left}_$right")
     }
     // Cover an accepted A request for every L3 set.
     for (set <- 0 until tuning.l3Sets) {
-      chisel3.ltl.CoverProperty(l3InValid && l3InReady && l3Set === set.U,
+      CoverProperty(l3InValid && l3InReady && l3Set === set.U,
         s"param_cover_set__l3_$set")
     }
     // Cover ways 0 and 1 being live in the observed set.
-    chisel3.ltl.CoverProperty(l3States(l3Set)(0).state =/= 0.U &&
+    CoverProperty(l3States(l3Set)(0).state =/= 0.U &&
       l3States(l3Set)(1).state =/= 0.U, "param_cover_two_ways__l3")
     val l3Alloc = l3Slice.sinkA.io.alloc
     val l3AllocSet = BoringUtils.bore(l3Alloc.bits.set)
     val l3AllocTag = BoringUtils.bore(l3Alloc.bits.tag)
     val l3AllocOff = BoringUtils.bore(l3Alloc.bits.off)
     // On an L3 A handshake, allocation set/tag/offset must match the address.
-    fvAssert(!l3InValid || !l3InReady ||
+    paramAssert(!l3InValid || !l3InReady ||
       (l3AllocSet === l3Set &&
        l3AllocTag === (l3Address >> (log2Ceil(tuning.l3Sets) + 1)).asUInt &&
        l3AllocOff === l3Address(0)), "param_address_decode__l3")
@@ -480,21 +492,21 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     }
     val l3Occupied = PopCount(l3Slots.map(_._1))
     // The observed ordinary MSHR occupancy must fit the configured count.
-    fvAssert(l3Occupied <= tuning.l3Mshrs.U, "param_mshr_capacity__l3")
+    paramAssert(l3Occupied <= tuning.l3Mshrs.U, "param_mshr_capacity__l3")
     // Two valid MSHRs must not track the same set/tag.
     for (left <- 0 until tuning.l3Mshrs; right <- left + 1 until tuning.l3Mshrs) {
       val (validA, setA, tagA) = l3Slots(left)
       val (validB, setB, tagB) = l3Slots(right)
-      fvAssert(!(validA && validB && setA === setB && tagA === tagB),
+      paramAssert(!(validA && validB && setA === setB && tagA === tagB),
         s"param_mshr_unique__l3_${left}_$right")
     }
     val l3Allocations = (0 until tuning.l3Mshrs).map(i =>
       BoringUtils.bore(l3Slice.mshrAlloc.io.alloc(i).valid))
     // An MSHR allocation needs free capacity; eventual completion is not checked.
-    fvAssert(!l3Allocations.reduce(_ || _) || l3Occupied < tuning.l3Mshrs.U,
+    paramAssert(!l3Allocations.reduce(_ || _) || l3Occupied < tuning.l3Mshrs.U,
       "param_mshr_progress__l3")
     // Cover at least two ordinary L3 MSHRs being valid together.
-    chisel3.ltl.CoverProperty(l3Occupied >= 2.U, "param_cover_two_mshrs__l3")
+    CoverProperty(l3Occupied >= 2.U, "param_cover_two_mshrs__l3")
 
     val l3OutA = l3Slice.io.out.a
     val l3OutValid = BoringUtils.bore(l3OutA.valid)
@@ -504,18 +516,18 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       (l3OutBits.opcode === TLMessages.AcquireBlock ||
        l3OutBits.opcode === TLMessages.AcquirePerm)
     // A valid AcquireBlock/AcquirePerm must be aligned to a two-byte block.
-    fvAssert(!l3BlockRequest || l3OutBits.address(0) === 0.U,
+    paramAssert(!l3BlockRequest || l3OutBits.address(0) === 0.U,
       "param_block_boundary__l3")
     // Block Acquires use size=1, a two-byte transfer.
-    fvAssert(!l3BlockRequest || l3OutBits.size === 1.U,
+    paramAssert(!l3BlockRequest || l3OutBits.size === 1.U,
       "param_block_size__l3")
     // Block Acquires use mask=1 on the one-byte beat.
-    fvAssert(!l3BlockRequest || l3OutBits.mask === 1.U,
+    paramAssert(!l3BlockRequest || l3OutBits.mask === 1.U,
       "param_beat_shape__l3")
     val l3OutStalled = RegNext(l3OutValid && !l3OutReady, false.B)
     val l3OutPrevious = RegNext(l3OutBits.asUInt)
     // Keep A valid and its payload stable after a stalled cycle.
-    fvAssert(!l3OutStalled ||
+    paramAssert(!l3OutStalled ||
       (l3OutValid && l3OutBits.asUInt === l3OutPrevious),
       "param_beat_stable__l3")
     val l3CValid = BoringUtils.bore(l3Slice.io.out.c.valid)
@@ -524,10 +536,10 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     val l3CStalled = RegNext(l3CValid && !l3CReady, false.B)
     val l3CPrevious = RegNext(l3CBits.asUInt)
     // Keep C valid and its payload stable after a stalled cycle.
-    fvAssert(!l3CStalled || (l3CValid && l3CBits.asUInt === l3CPrevious),
+    paramAssert(!l3CStalled || (l3CValid && l3CBits.asUInt === l3CPrevious),
       "param_beat_stable__l3_c")
     // Valid C messages must transfer at most two bytes.
-    fvAssert(!l3CValid || l3CBits.size <= 1.U, "param_beat_shape__l3_c")
+    paramAssert(!l3CValid || l3CBits.size <= 1.U, "param_beat_shape__l3_c")
     // Observe the cache's D producer, before the environment's TLDelayer.
     val l3DValid = BoringUtils.bore(l3Slice.io.in.d.valid)
     val l3DReady = BoringUtils.bore(l3Slice.io.in.d.ready)
@@ -535,10 +547,10 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     val l3DStalled = RegNext(l3DValid && !l3DReady, false.B)
     val l3DPrevious = RegNext(l3DBits.asUInt)
     // Keep D valid and its payload stable after a stalled cycle.
-    fvAssert(!l3DStalled || (l3DValid && l3DBits.asUInt === l3DPrevious),
+    paramAssert(!l3DStalled || (l3DValid && l3DBits.asUInt === l3DPrevious),
       "param_beat_stable__l3_d")
     // Valid D messages must transfer at most two bytes.
-    fvAssert(!l3DValid || l3DBits.size <= 1.U, "param_beat_shape__l3_d")
+    paramAssert(!l3DValid || l3DBits.size <= 1.U, "param_beat_shape__l3_d")
 
     val sourceA = l3.module.slices.head.sourceA
     val putValid = BoringUtils.bore(sourceA.io.a.valid)
@@ -547,7 +559,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
     val assembled = BoringUtils.bore(sourceA.s1_pb_latch)
     val isPut = putValid && putBits.opcode === TLMessages.PutFullData
     // A valid PutFullData must match the assembly buffer data and mask.
-    fvAssert(!isPut || (putBits.data === assembled.data &&
+    paramAssert(!isPut || (putBits.data === assembled.data &&
       putBits.mask === assembled.mask), "param_block_assembly__l3")
     val firstPut = RegInit(false.B)
     val firstAddress = Reg(UInt(putBits.address.getWidth.W))
@@ -562,7 +574,7 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       }
     }
     // After the first beat, the next accepted PutFullData keeps its address and source.
-    fvAssert(!isPut || !putReady || !firstPut ||
+    paramAssert(!isPut || !putReady || !firstPut ||
       (putBits.address === firstAddress && putBits.source === firstSource),
       "param_block_assembly__l3_pair")
 
@@ -607,37 +619,13 @@ class VerifyTop(tuning: TuningParams = TuningParams(l3Sets = 8))
       ramDBits.source === pendingSource && ramDBits.opcode === TLMessages.AccessAckData
     when(matchedRead) { pending := false.B }
     // A source-matched read response must return the byte saved at request acceptance.
-    fvAssert(!matchedRead || ramDBits.data === expectedData, "param_ram_data__readback")
+    paramAssert(!matchedRead || ramDBits.data === expectedData, "param_ram_data__readback")
     // A preceding mask=0 write to the watched byte must preserve readback data.
-    fvAssert(!matchedRead || !pendingMaskedWrite || ramDBits.data === expectedData,
+    paramAssert(!matchedRead || !pendingMaskedWrite || ramDBits.data === expectedData,
       "param_ram_lanes__masked_write")
     // Cover a matched response for the watched address; a mask=0 write is not required.
-    chisel3.ltl.CoverProperty(matchedRead, "param_cover_ram_readback")
+    CoverProperty(matchedRead, "param_cover_ram_readback")
   }
-}
-
-object VerifyTop extends App {
-  val config = baseConfig(1).alterPartial({
-    case L2ParamKey => L2Param(
-      clientCaches = Seq(L1Param(aliasBitsOpt = Some(2))),
-    )
-    case HCCacheParamsKey => HCCacheParameters(
-      echoField = Seq(DirtyField())
-    )
-  })
-  val top = DisableMonitors(p => LazyModule(new VerifyTop()(p)))(config)
-  val directory = new File("./Verilog")
-
-  if (!directory.exists()) {
-    directory.mkdirs()
-  }
-  FileRegisters.writeOutputFile(
-    "Verilog",
-    "VerifyTop.sv",
-    ChiselStage.emitSystemVerilog(top.module,
-                                  args = Array("--warn-conf", "id=4:s"),
-                                  firtoolOpts = Array("--disable-annotation-unknown"))
-  )
 }
 
 object ParamVerifyTop extends App {

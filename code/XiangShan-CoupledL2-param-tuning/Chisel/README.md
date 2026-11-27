@@ -1,7 +1,7 @@
 # Message Generator parameterized top
 
-This Chisel project contains two Message Generators, two CoupledL2 caches, one HuanCun L3 cache, and a TileLink RAM. Dependencies are ordinary source directories under `coupledL2/`.
+The Chisel project connects two Message Generators to two CoupledL2 caches, a shared HuanCun L3 cache, and TileLink RAM. Dependency sources are included under `coupledL2/`.
 
-Use the [parameter tuning entry points](../README.md) for ordered search, SystemVerilog generation, and JasperGold runs. `make verify` generates a standalone top with L2 sets=4 and L3 sets=8; this default is separate from the candidate order in `search.py`. `make auto PARAMS="..." OUTPUT=/absolute/path/VerifyTop.sv` invokes `ParamVerifyTop` with all 16 candidate keys.
+`ParamVerifyTop` takes a complete parameter candidate and emits the corresponding `param_*` assertions and covers. The assertions begin checking after reset has been sampled on a clock edge. Each cover checks whether its scenario is reachable.
 
-Generation emits parameter checks directly. No assertion-removing post-processing or source patch application is required.
+From this directory, run `make verify` for the next candidate or `make auto` for the ordered search and independent recheck. Both targets call the parent directory's Python runner. See the [parameter tuning README](../README.md) for configuration and result rules.
