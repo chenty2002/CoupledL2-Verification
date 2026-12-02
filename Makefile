@@ -41,7 +41,8 @@ echo "  4: XiangShan-CoupledL2-deadlock-v2"; \
 echo "  5: XiangShan-CoupledL2-deadlock-v3"; \
 echo "  6: XiangShan-CoupledL2-deadlock-v4"; \
 echo "  7: XiangShan-CoupledL2-peer-l2"; \
-echo "Indices 0-7 use Message Generator and support VERIFY_MODE=small|large."
+echo "Index 2 uses CoupledL2AsL1. The other cases use Message Generator."; \
+echo "Indices 0-7 support VERIFY_MODE=small|large."
 endef
 
 define PRINT_ABLATION_MAPPING

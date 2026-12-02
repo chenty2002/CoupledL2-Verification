@@ -1,1 +1,1 @@
-SourceC returns ProbeAckData with its MSHR ID instead of the received Probe source, violating the message-specific source-copy rule. This trace demonstrates a source-format mismatch, not the original deadlock.
+Both CoupledL2AsL1 clients request line 0. One client receives the line first, and its private L2 must be probed before the other request can complete. Repeated prefetch requests for line 0 keep the pending probe from entering that private L2. The waiting MSHR exceeds its 1,000-cycle progress limit. The archived trace is 1,011 cycles long.

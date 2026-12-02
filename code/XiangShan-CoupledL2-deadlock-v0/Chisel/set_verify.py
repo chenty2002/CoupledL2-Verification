@@ -27,7 +27,7 @@ with open('VerifyTop.sv') as fin:
                     "$fwrite" not in lines[i]
                     and (
                         module_name.startswith(("TLMessageGenerator", "MsgGenSourceC"))
-                        or "assert(timers_" in lines[i]
+                        or (module_name.startswith("MSHRCtl") and "assert(timers_" in lines[i])
                     )
                 )
                 while j >= 0:

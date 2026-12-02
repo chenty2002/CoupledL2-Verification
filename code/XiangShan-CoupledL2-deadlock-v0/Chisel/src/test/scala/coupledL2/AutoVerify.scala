@@ -42,10 +42,12 @@ object AutoVerify_L2L3L2 extends App {
 
   val suffix = "accquire"
   val useLarge = VerifyMode.resolveUseLarge()
+  val useMessageGenerator = VerifyInputMode.resolveUseMessageGenerator()
+  println(s"VERIFY_INPUT_MODE=${if (useMessageGenerator) "message_generator" else "coupledl2asl1"}")
   println(s"VERIFY_MODE=${if (useLarge) "large" else "small"}")
   val path = "../Verilog"
   val top = DisableMonitors(p => LazyModule(
-    if (useLarge) new VerifyTop_large()(p) else new VerifyTop_small()(p)
+    if (useLarge) new VerifyTop_large(useMessageGenerator)(p) else new VerifyTop_small(useMessageGenerator)(p)
   ))(config)
 
   (new ChiselStage).emitSystemVerilog(

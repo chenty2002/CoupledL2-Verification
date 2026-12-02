@@ -1,6 +1,6 @@
 # CoupledL2 Message Generator
 
-This repository uses Message Generator clients at the TileLink boundary to drive two CoupledL2 instances, a HuanCun L3 cache, and backing memory. Each verification project includes its cache implementation, observation modules, and assertions so that behavior can be examined across implementation variants.
+This repository verifies two CoupledL2 instances, a HuanCun L3 cache, and backing memory. Most cases use Message Generator clients at the TileLink boundary. The original progress case P1 (`deadlock-v0`) uses CoupledL2AsL1. Each verification project includes its cache implementation, observation modules, and assertions so that behavior can be examined across implementation variants.
 
 ```text
 Message Generator 0 -> CoupledL2 0 --\
@@ -37,7 +37,7 @@ Verification projects are located directly under `code/`:
 | ---: | --- | --- | --- |
 | 0 | `XiangShan-CoupledL2-copy_equality` | Shared-copy data comparison at address 0 across two L2 caches, with guards for in-flight transactions | [XiangShan-CoupledL2-copy_equality.fst](code/XiangShan-CoupledL2-copy_equality/XiangShan-CoupledL2-copy_equality.fst) |
 | 1 | `XiangShan-CoupledL2-write_read` | Writeback-data tracking at address 0, matching D-channel responses to accepted A-channel requests by source ID | [XiangShan-CoupledL2-write_read-1017.fst](code/XiangShan-CoupledL2-write_read/XiangShan-CoupledL2-write_read-1017.fst) |
-| 2 | `XiangShan-CoupledL2-deadlock-v0` | MSHR bounded progress | [XiangShan-CoupledL2-deadlock-v0.fst](code/XiangShan-CoupledL2-deadlock-v0/XiangShan-CoupledL2-deadlock-v0.fst) |
+| 2 | `XiangShan-CoupledL2-deadlock-v0` | MSHR bounded progress with CoupledL2AsL1 (P1) | [XiangShan-CoupledL2-deadlock-v0.fst](code/XiangShan-CoupledL2-deadlock-v0/XiangShan-CoupledL2-deadlock-v0.fst) |
 | 3 | `XiangShan-CoupledL2-deadlock-v1` | MSHR bounded progress | [XiangShan-CoupledL2-deadlock-v1.fst](code/XiangShan-CoupledL2-deadlock-v1/XiangShan-CoupledL2-deadlock-v1.fst) |
 | 4 | `XiangShan-CoupledL2-deadlock-v2` | MSHR bounded progress | [XiangShan-CoupledL2-deadlock-v2.fst](code/XiangShan-CoupledL2-deadlock-v2/XiangShan-CoupledL2-deadlock-v2.fst) |
 | 5 | `XiangShan-CoupledL2-deadlock-v3` | MSHR bounded progress | [XiangShan-CoupledL2-deadlock-v3.fst](code/XiangShan-CoupledL2-deadlock-v3/XiangShan-CoupledL2-deadlock-v3.fst) |
@@ -48,7 +48,7 @@ Miss status holding registers (MSHRs) track outstanding cache requests. Bounded 
 
 `XiangShan-CoupledL2-Native-L1` provides the Native L1 comparison flow. `XiangShan-CoupledL2-TL-Test` provides the TL-Test simulation baseline.
 
-The indexed Message Generator verification projects contain:
+The verification projects contain:
 
 - `Chisel/src/main/scala/messageGenerator/`: `TLMessageGenerator.scala` and the C-channel sender, `MsgGenSourceC.scala`.
 - `Chisel/src/test/scala/`: verification tops, generation entry points, and regression sources.
@@ -61,7 +61,7 @@ The indexed Message Generator verification projects contain:
 
 The verification tops instantiate `TLMessageGenerator` directly. The generator tracks cache-line addresses, permissions, data, outstanding acquisitions, Grant/GrantAck responses, probes, and Release/ReleaseAck exchanges. It also handles multibeat transfers and channel handshakes.
 
-Top-level inputs select the request address, Acquire or Release operation, exclusive-permission request, and store data. Stores take effect only when the generator holds the required permission. In `deadlock-v0` through `deadlock-v3`, valid inputs update a request-address register. Other projects use the address input directly. The generator's `in_valid` is tied high in the indexed verification tops. The parameter tuning top exposes valid as an input.
+Top-level inputs select the request address, Acquire or Release operation, exclusive-permission request, and store data. Stores take effect only when the generator holds the required permission. In `deadlock-v1` through `deadlock-v3`, valid inputs update a request-address register. Other projects use the address input directly. The generator's `in_valid` is tied high in the indexed verification tops. The parameter tuning top exposes valid as an input.
 
 The small profile typically uses 2-byte cache lines, 1-byte channel beats, four source IDs, and three ordinary transaction entries. Some projects enable `retainedGrantCopy`; its setting is defined in the corresponding `VerifyTop.scala`. Observation modules compare state and data exposed by the implementation. These checks do not establish coverage of all processor behaviors.
 
@@ -100,6 +100,10 @@ Then enter that project's `Verilog/` directory and use its generated filename:
 ```
 
 When invoking a top through Mill directly, set `VERIFY_MODE=small` or `VERIFY_MODE=large`. The local Makefiles supply the `small` default.
+
+## Original deadlock-v0 case
+
+Run `make verify 2 VERIFY_MODE=small` from the repository root. The verification top defaults to `CoupledL2AsL1` for this case. The [archived waveform](code/XiangShan-CoupledL2-deadlock-v0/XiangShan-CoupledL2-deadlock-v0.fst) records the original 1,011-cycle counterexample for the 1,000-cycle progress bound. See the [case notes](code/XiangShan-CoupledL2-deadlock-v0/cause.txt) for the probe-starvation sequence.
 
 ## Parameter profiles and progress-check ablation
 
