@@ -201,6 +201,8 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
         localModified.foreach(m => m(i) := true.B)
       }
     }
+    val retireAcquire = VecInit((0 until n).map(i =>
+      state(i) === finish && !bufferValid(i) && !ePending(i) && releaseState(i) === releaseIdle))
     for(i <- 0 until n) {
       when(io.in_valid && io.in_isAcquire && io.in_store && state(i) === finish &&
         bufferValid(i) && !ePending(i) && bufferPerm(i) === stateT && reqAddr(i) === inputBase &&
@@ -208,7 +210,7 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
         grantData(i) := io.in_data.asTypeOf(grantData(i))
         bufferModified.foreach(m => m(i) := true.B)
       }
-      when(state(i) === finish && !bufferValid(i) && !ePending(i) && releaseState(i) === releaseIdle) {
+      when(retireAcquire(i)) {
         state(i) := idle
         hasWay(i) := false.B
       }
