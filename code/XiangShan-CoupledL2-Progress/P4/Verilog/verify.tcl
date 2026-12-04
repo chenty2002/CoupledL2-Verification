@@ -6,6 +6,6 @@ if {[catch {elaborate -bbox_a 300000} err]} {
 }
 reset reset
 clock clock
-set_prove_time_limit 0s
+set_prove_time_limit 24h
 set_engine_threads 16
 set_proofgrid_per_engine_max_jobs 32

@@ -6,5 +6,5 @@ set_engine_threads 4
 set_proofgrid_per_engine_max_jobs 4
 set_engineJ_max_trace_length 50000
 set_max_trace_length 50000
-prove -property VerifyTop.lg.Q5 -engine_mode J -time_limit 3600s
+prove -property VerifyTop.lg.Q5 -engine_mode J -time_limit 86400s
 report

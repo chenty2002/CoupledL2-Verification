@@ -30,7 +30,7 @@ code/
 | [P3](code/XiangShan-CoupledL2-Progress/P3/Chisel/README.md) | Two-way replacement wait | [P3.fst](code/XiangShan-CoupledL2-Progress/P3/P3.fst) | 4,432 |
 | [P4](code/XiangShan-CoupledL2-Progress/P4/Chisel/README.md) | Two-way replacement wait | [P4.fst](code/XiangShan-CoupledL2-Progress/P4/P4.fst) | 10,121 |
 | [P5](code/XiangShan-CoupledL2-Progress/P5/Chisel/README.md) | 200-cycle response bound | [P5.fst](code/XiangShan-CoupledL2-Progress/P5/P5.fst) | 208 |
-| [D1](code/XiangShan-CoupledL2-Consistency/D1/Chisel/README.md) | Write and read back | [D1.fst](code/XiangShan-CoupledL2-Consistency/D1/D1.fst) | 74 |
+| [D1](code/XiangShan-CoupledL2-Consistency/D1/Chisel/README.md) | Write and read back | [D1.fst](code/XiangShan-CoupledL2-Consistency/D1/D1.fst) | 261 |
 | [D2](code/XiangShan-CoupledL2-Consistency/D2/Chisel/README.md) | Shared-copy equality | [D2.fst](code/XiangShan-CoupledL2-Consistency/D2/D2.fst) | 39,946 |
 | [Q1](code/XiangShan-CoupledL2-Legality/Q1/Chisel/README.md) | Peer L2 Tip / Branch | [Q1.fst](code/XiangShan-CoupledL2-Legality/Q1/Q1.fst) | 15,083 |
 | [Q2](code/XiangShan-CoupledL2-Legality/Q2/Chisel/README.md) | L2/L3 Trunk / Tip | [Q2.fst](code/XiangShan-CoupledL2-Legality/Q2/Q2.fst) | 18,920 |
@@ -46,8 +46,8 @@ The verification projects contain:
 
 - `Chisel/src/main/scala/messageGenerator/`: `TLMessageGenerator.scala` and the C-channel sender, `MsgGenSourceC.scala`.
 - `Chisel/src/test/scala/`: verification tops, generation entry points, and regression sources.
-- `Chisel/set_verify.py`: SystemVerilog post-processing that retains formal checks, Message Generator self-checks, and progress-timer assertions.
-- `Verilog/`: JasperGold launch scripts and black-box support files. Generated tops use the property ID in the filename. Q2–Q5 include the generated tops.
+- `Chisel/set_verify.py`: SystemVerilog post-processing that retains formal checks, Message Generator self-checks, and progress-timer assertions where applicable. D1 retains the two client consistency checks.
+- `Verilog/`: JasperGold launch scripts and black-box support files. Generated tops use the property ID in the filename. D1 and Q2–Q5 include the generated tops.
 - Each numbered project stores its `.fst` waveform next to `cause.txt`. Scenario figures are stored in the repository-level `figures/` directory.
 - `rocket-chip/`, `utility/`, and `HuanCun/`: dependencies used by the caches and message generators. Some projects place these dependencies under `Chisel/coupledL2/`.
 
@@ -63,7 +63,19 @@ The small profile typically uses 2-byte cache lines, 1-byte channel beats, four 
 
 The main flow requires Java, Mill, Python 3, and JasperGold (`jg`). Generation scripts invoke `python`, which must resolve to Python 3. Tool versions are specified in each project's `.mill-version` and `build.sc`. The `D2` and `D1` projects use Chisel 6.6.0; the other indexed Message Generator projects use Chisel 3.6. The parameter tuning project also uses Chisel 6.6.0. Chisel 6 SystemVerilog generation also requires `firtool`.
 
-From the repository root:
+To check the archived D1 top from the repository root, run
+
+```bash
+(cd code/XiangShan-CoupledL2-Consistency/D1/Verilog && jg -no_gui -tcl D1.tcl)
+```
+
+D1 uses the small Message Generator profile with the SRAM mapping fix and
+without the historical L2 GrantData patch. Client 1 (`VerifyTop._GEN_1`)
+read stale data after an L3 refill. The archived run took 490.2 s of wall time
+and produced a 261-cycle trace. See the [D1 notes](code/XiangShan-CoupledL2-Consistency/D1/Chisel/README.md).
+
+The following commands regenerate the selected top and can overwrite the archived RTL.
+Run them from the repository root.
 
 ```bash
 make help

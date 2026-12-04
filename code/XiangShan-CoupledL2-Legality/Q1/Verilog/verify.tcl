@@ -2,6 +2,6 @@ analyze -sv VerifyTop_Q1.sv LogPerfHelper.v ResetCounter.sv STD_CLKGT_func.v Clo
 elaborate -bbox_a 300000
 reset reset
 clock clock
-set_prove_time_limit 48h
+set_prove_time_limit 24h
 set_engine_threads 16
 set_proofgrid_per_engine_max_jobs 32
