@@ -3,15 +3,15 @@
 .PHONY: tltest tltest-help native-l1 native-l1-help all
 
 .PHONY: verify help ablation-help \
-	0 1 2 3 4 5 6 7 \
-	XiangShan-CoupledL2-copy_equality \
-	XiangShan-CoupledL2-write_read \
-	XiangShan-CoupledL2-deadlock-v0 \
-	XiangShan-CoupledL2-deadlock-v1 \
-	XiangShan-CoupledL2-deadlock-v2 \
-	XiangShan-CoupledL2-deadlock-v3 \
-	XiangShan-CoupledL2-deadlock-v4 \
-	XiangShan-CoupledL2-peer-l2
+	0 1 2 3 4 5 6 7 Q2 Q3 Q4 Q5 \
+	D2 \
+	D1 \
+	P1 \
+	P2 \
+	P3 \
+	P4 \
+	P5 \
+	Q1
 
 IDX_FROM_GOALS := $(word 2,$(MAKECMDGOALS))
 IDX ?= $(IDX_FROM_GOALS)
@@ -25,51 +25,51 @@ NATIVE_L1_TOP ?= ../Chisel/VerifyTop_all.sv
 XIANGSHAN_ROOT := code
 
 define PRINT_MAPPING
-echo "Usage: make verify <index>  (or: make verify IDX=<index>)"; \
+echo "Usage: make verify <ID>  (or: make verify IDX=<ID>)"; \
 echo "XiangShan size mode: VERIFY_MODE=small|large (default: $(VERIFY_MODE))"; \
 echo "Ablation mode: VERIFY_ABLATION=none|wo-bounded-liveness (default: $(VERIFY_ABLATION))"; \
-echo "Example: make verify 1 VERIFY_MODE=large"; \
-echo "Example: make verify 2 VERIFY_ABLATION=wo-bounded-liveness"; \
+echo "Example: make verify D1 VERIFY_MODE=large"; \
+echo "Example: make verify P1 VERIFY_ABLATION=wo-bounded-liveness"; \
 echo "TL-Test baseline: make tltest <case-or-index> (see: make tltest-help)"; \
 echo "Native-L1 baseline: make native-l1 (see: make native-l1-help)"; \
-echo "Index mapping:"; \
-echo "  0: XiangShan-CoupledL2-copy_equality"; \
-echo "  1: XiangShan-CoupledL2-write_read"; \
-echo "  2: XiangShan-CoupledL2-deadlock-v0"; \
-echo "  3: XiangShan-CoupledL2-deadlock-v1"; \
-echo "  4: XiangShan-CoupledL2-deadlock-v2"; \
-echo "  5: XiangShan-CoupledL2-deadlock-v3"; \
-echo "  6: XiangShan-CoupledL2-deadlock-v4"; \
-echo "  7: XiangShan-CoupledL2-peer-l2"; \
-echo "Index 2 uses CoupledL2AsL1. The other cases use Message Generator."; \
+echo "Cases P1-P5, D1-D2, Q1-Q5. Q2-Q5 support small only. Numeric aliases:"; \
+echo "  0: D2"; \
+echo "  1: D1"; \
+echo "  2: P1"; \
+echo "  3: P2"; \
+echo "  4: P3"; \
+echo "  5: P4"; \
+echo "  6: P5"; \
+echo "  7: Q1"; \
+echo "P1 uses CoupledL2AsL1. The other cases use Message Generator."; \
 echo "Indices 0-7 support VERIFY_MODE=small|large."
 endef
 
 define PRINT_ABLATION_MAPPING
-echo "Usage: make verify <index> VERIFY_ABLATION=wo-bounded-liveness"; \
+echo "Usage: make verify <ID> VERIFY_ABLATION=wo-bounded-liveness"; \
 echo "Supported ablation modes:"; \
 echo "  none"; \
 echo "  wo-bounded-liveness"; \
 echo "Applicable cases:"; \
-echo "  XiangShan-CoupledL2-deadlock-v0"; \
-echo "  XiangShan-CoupledL2-deadlock-v1"; \
-echo "  XiangShan-CoupledL2-deadlock-v2"; \
-echo "  XiangShan-CoupledL2-deadlock-v3"
+echo "  P1"; \
+echo "  P2"; \
+echo "  P3"; \
+echo "  P4"
 endef
 
 define PRINT_TLTEST_MAPPING
 echo "Usage: make tltest <case>  (or: make tltest TLTEST_CASE=<case>)"; \
-echo "Input supports directory name or index:"; \
+echo "Input supports property ID or numeric alias:"; \
 echo "TL-Test simulation projects:"; \
 echo "  all: run all TL-Test ablation cases"; \
-echo "  0: XiangShan-CoupledL2-copy_equality"; \
-echo "  1: XiangShan-CoupledL2-write_read"; \
-echo "  2: XiangShan-CoupledL2-deadlock-v0"; \
-echo "  3: XiangShan-CoupledL2-deadlock-v1"; \
-echo "  4: XiangShan-CoupledL2-deadlock-v2"; \
-echo "  5: XiangShan-CoupledL2-deadlock-v3"; \
-echo "  6: XiangShan-CoupledL2-deadlock-v4"; \
-echo "  7: XiangShan-CoupledL2-peer-l2"; \
+echo "  0: D2"; \
+echo "  1: D1"; \
+echo "  2: P1"; \
+echo "  3: P2"; \
+echo "  4: P3"; \
+echo "  5: P4"; \
+echo "  6: P5"; \
+echo "  7: Q1"; \
 echo "Optional: TLTEST_THREADS_BUILD=<n> TLTEST_VERIFY_MAX_CYCLE=<n>"
 endef
 
@@ -99,15 +99,15 @@ tltest:
 	fi; \
 	case "$$case_id" in \
 		all) tltest_case="all" ;; \
-		0) tltest_case="XiangShan-CoupledL2-copy_equality" ;; \
-		1) tltest_case="XiangShan-CoupledL2-write_read" ;; \
-		2) tltest_case="XiangShan-CoupledL2-deadlock-v0" ;; \
-		3) tltest_case="XiangShan-CoupledL2-deadlock-v1" ;; \
-		4) tltest_case="XiangShan-CoupledL2-deadlock-v2" ;; \
-		5) tltest_case="XiangShan-CoupledL2-deadlock-v3" ;; \
-		6) tltest_case="XiangShan-CoupledL2-deadlock-v4" ;; \
-		7) tltest_case="XiangShan-CoupledL2-peer-l2" ;; \
-		XiangShan-CoupledL2-copy_equality|XiangShan-CoupledL2-write_read|XiangShan-CoupledL2-deadlock-v0|XiangShan-CoupledL2-deadlock-v1|XiangShan-CoupledL2-deadlock-v2|XiangShan-CoupledL2-deadlock-v3|XiangShan-CoupledL2-deadlock-v4|XiangShan-CoupledL2-peer-l2) tltest_case="$$case_id" ;; \
+		0) tltest_case="D2" ;; \
+		1) tltest_case="D1" ;; \
+		2) tltest_case="P1" ;; \
+		3) tltest_case="P2" ;; \
+		4) tltest_case="P3" ;; \
+		5) tltest_case="P4" ;; \
+		6) tltest_case="P5" ;; \
+		7) tltest_case="Q1" ;; \
+		D2|D1|P1|P2|P3|P4|P5|Q1) tltest_case="$$case_id" ;; \
 		*) \
 			echo "Invalid TLTEST_CASE: $$case_id"; \
 			$(PRINT_TLTEST_MAPPING); \
@@ -169,16 +169,20 @@ verify:
 			exit 1 ;; \
 	esac; \
 	case "$$idx" in \
-		0) dir="XiangShan-CoupledL2-copy_equality"; auto_target="auto"; top_file="VerifyTop_copy_equality.sv" ;; \
-		1) dir="XiangShan-CoupledL2-write_read"; auto_target="auto"; top_file="VerifyTop_write_read.sv" ;; \
-		2) dir="XiangShan-CoupledL2-deadlock-v0"; auto_target="auto-l2l3l2"; top_file="VerifyTop_accquire.sv" ;; \
-		3) dir="XiangShan-CoupledL2-deadlock-v1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_accquire.sv" ;; \
-		4) dir="XiangShan-CoupledL2-deadlock-v2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_acquire.sv" ;; \
-		5) dir="XiangShan-CoupledL2-deadlock-v3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_acquire.sv" ;; \
-		6) dir="XiangShan-CoupledL2-deadlock-v4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_performance.sv" ;; \
-		7) dir="XiangShan-CoupledL2-peer-l2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_mutual.sv" ;; \
+		2|P1) dir="XiangShan-CoupledL2-Progress/P1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P1.sv" ;; \
+		3|P2) dir="XiangShan-CoupledL2-Progress/P2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P2.sv" ;; \
+		4|P3) dir="XiangShan-CoupledL2-Progress/P3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P3.sv" ;; \
+		5|P4) dir="XiangShan-CoupledL2-Progress/P4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P4.sv" ;; \
+		6|P5) dir="XiangShan-CoupledL2-Progress/P5"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P5.sv" ;; \
+		1|D1) dir="XiangShan-CoupledL2-Consistency/D1"; auto_target="auto"; top_file="VerifyTop_D1.sv" ;; \
+		0|D2) dir="XiangShan-CoupledL2-Consistency/D2"; auto_target="auto"; top_file="VerifyTop_D2.sv" ;; \
+		7|Q1) dir="XiangShan-CoupledL2-Legality/Q1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q1.sv" ;; \
+		Q2) dir="XiangShan-CoupledL2-Legality/Q2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q2.sv" ;; \
+		Q3) dir="XiangShan-CoupledL2-Legality/Q3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q3.sv" ;; \
+		Q4) dir="XiangShan-CoupledL2-Legality/Q4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q4.sv" ;; \
+		Q5) dir="XiangShan-CoupledL2-Legality/Q5"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q5.sv" ;; \
 		*) \
-			echo "Invalid index: $$idx"; \
+			echo "Invalid property ID: $$idx"; \
 			$(PRINT_MAPPING); \
 			exit 1 ;; \
 	esac; \
@@ -191,8 +195,8 @@ verify:
 		fi; \
 	done; \
 	if [ "$$verify_ablation" = "wo-bounded-liveness" ]; then \
-		case "$$idx" in 2|3|4|5) ;; \
-			*) echo "This ablation only supports deadlock-v0..v3 (indices 2-5)."; exit 1 ;; \
+		case "$$idx" in 2|3|4|5|P1|P2|P3|P4) ;; \
+			*) echo "This ablation only supports P1 through P4 (indices 2-5)."; exit 1 ;; \
 		esac; \
 	fi; \
 	echo "Selected directory: $$dir"; \
@@ -207,10 +211,11 @@ verify:
 	fi; \
 	if [ "$$verify_ablation" = "wo-bounded-liveness" ]; then \
 		echo "Apply ablation preprocessing in $$project_path/Verilog"; \
-		python code/preprocess_sva.py --root "$(XIANGSHAN_ROOT)" --case "$$dir" || exit $$?; \
+		python code/preprocess_sva.py --root "$(XIANGSHAN_ROOT)" --case "$${dir##*/}" || exit $$?; \
 	fi; \
+	case "$$idx" in Q2|Q3|Q4|Q5) cd "$$project_path/Verilog" && exec jg -no_gui -tcl verify.tcl; exit 1 ;; esac; \
 	echo "Verify in $$project_path/Verilog: ./setup.sh $$top_file"; \
 	cd "$$project_path/Verilog" && ./setup.sh "$$top_file"
 
-0 1 2 3 4 5 6 7 all XiangShan-CoupledL2-copy_equality XiangShan-CoupledL2-write_read XiangShan-CoupledL2-deadlock-v0 XiangShan-CoupledL2-deadlock-v1 XiangShan-CoupledL2-deadlock-v2 XiangShan-CoupledL2-deadlock-v3 XiangShan-CoupledL2-deadlock-v4 XiangShan-CoupledL2-peer-l2:
+0 1 2 3 4 5 6 7 Q2 Q3 Q4 Q5 all D2 D1 P1 P2 P3 P4 P5 Q1:
 	@:

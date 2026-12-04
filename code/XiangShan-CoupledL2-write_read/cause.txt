@@ -1,1 +1,0 @@
-In the reduced HuanCun/L3 configuration, two data beats alias to the same SRAM bank and index. The second beat overwrites the first, causing the returned data to differ from the written value.

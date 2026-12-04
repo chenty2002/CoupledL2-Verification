@@ -1,0 +1,33 @@
+Q4   l2l3_TT_TT   L2_0 / L3   Tip / Tip
+
+The original P5 small Message Generator configuration was used.
+For block 0 the generator sent ProbeAck at cycle 19418, before receiving
+ReleaseAck at 19428. L2_0 wrote Branch at 19423. The older ReleaseData
+then restored Tip at 19426.
+This input violates TileLink Release/ProbeAck serialization. The trace
+alone cannot establish a failure with a compliant client.
+
+The 19447-cycle FST contains selected recorded JasperGold signals and
+recovered top-level inputs. It ends at the original failure. Cycle 1
+starts at time 0. The display clock uses 10 units per cycle.
+VerifyTop.lg.violation is the failing predicate. The monitor tracks
+directory writes for set 0, tag 0, both ways. The corresponding L2 and
+L3 must be idle for three samples. The other L2 need not be idle.
+
+Original search suffix   LG_VERT
+Historical monitor signal   VTTTT_0
+Original prove wall time   25.4 s (grouped search)
+
+Only this member is asserted in the packaged design. A new search can
+produce a different trace or runtime. The cache and generator logic
+retain their original behavior. The original reset assumption remains.
+To regenerate, run make auto-l2l3l2 in Chisel. The emission step appends
+Chisel/Legality.sv to the formal top. In Verilog, run
+jg -no_gui -tcl verify.tcl.
+
+Initial delay-register values used for replay (hexadecimal)
+delayer.NOISE_nm.lfsrs_0 = 87312e1c10feb64b
+delayer.NOISE_nm_1.lfsrs_0 = ebe48af5ec922ab7
+delayer.NOISE_nm_2.lfsrs_0 = aee61cc8a9f3244a
+delayer.NOISE_nm_3.lfsrs_0 = 0
+delayer.NOISE_nm_4.lfsrs_0 = 16b9f692e9f9118a

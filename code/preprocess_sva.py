@@ -23,7 +23,7 @@ And in the first if(reset) begin block:
 
 Usage:
     python preprocess_sva.py [--dry-run]
-    python preprocess_sva.py --case XiangShan-CoupledL2-deadlock-v0
+    python preprocess_sva.py --case P1
     python preprocess_sva.py --case all
 """
 
@@ -38,10 +38,10 @@ from typing import Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CASE_DIRS: Dict[str, str] = {
-    "XiangShan-CoupledL2-deadlock-v0": "XiangShan-CoupledL2-deadlock-v0",
-    "XiangShan-CoupledL2-deadlock-v1": "XiangShan-CoupledL2-deadlock-v1",
-    "XiangShan-CoupledL2-deadlock-v2": "XiangShan-CoupledL2-deadlock-v2",
-    "XiangShan-CoupledL2-deadlock-v3": "XiangShan-CoupledL2-deadlock-v3",
+    "P1": "XiangShan-CoupledL2-Progress/P1",
+    "P2": "XiangShan-CoupledL2-Progress/P2",
+    "P3": "XiangShan-CoupledL2-Progress/P3",
+    "P4": "XiangShan-CoupledL2-Progress/P4",
 }
 
 
@@ -82,13 +82,7 @@ def find_deadlock_sv_files(root: str, requested_case: str) -> List[str]:
         vdir = os.path.join(case_dir, "Verilog")
         if not os.path.isdir(vdir):
             continue
-        suffix = {
-            "XiangShan-CoupledL2-deadlock-v0": "accquire",
-            "XiangShan-CoupledL2-deadlock-v1": "accquire",
-            "XiangShan-CoupledL2-deadlock-v2": "acquire",
-            "XiangShan-CoupledL2-deadlock-v3": "acquire",
-        }[case_name]
-        sv_path = os.path.join(vdir, f"VerifyTop_{suffix}.sv")
+        sv_path = os.path.join(vdir, f"VerifyTop_{case_name}.sv")
         if os.path.isfile(sv_path):
             result.append(sv_path)
         else:
@@ -364,7 +358,7 @@ def main():
         "--case", default="all",
         help=(
             "Deadlock case to preprocess. "
-            "Use one of XiangShan-CoupledL2-deadlock-v0..v3 or all "
+            "Use one of P1 through P4 or all "
             "(default: all)."
         )
     )

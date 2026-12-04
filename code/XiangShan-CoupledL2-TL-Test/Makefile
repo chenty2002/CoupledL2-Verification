@@ -2,14 +2,14 @@ THREADS_BUILD 	?= 64
 VERIFY_MAX_CYCLE ?= 2000
 XIANGSHAN_CASES_ROOT ?= ..
 
-COUPLEDL2_CASE_COPY_EQUALITY := XiangShan-CoupledL2-copy_equality
-COUPLEDL2_CASE_WRITE_READ := XiangShan-CoupledL2-write_read
-COUPLEDL2_CASE_DEADLOCK_V0 := XiangShan-CoupledL2-deadlock-v0
-COUPLEDL2_CASE_DEADLOCK_V1 := XiangShan-CoupledL2-deadlock-v1
-COUPLEDL2_CASE_DEADLOCK_V2 := XiangShan-CoupledL2-deadlock-v2
-COUPLEDL2_CASE_DEADLOCK_V3 := XiangShan-CoupledL2-deadlock-v3
-COUPLEDL2_CASE_DEADLOCK_V4 := XiangShan-CoupledL2-deadlock-v4
-COUPLEDL2_CASE_PEER_L2 := XiangShan-CoupledL2-peer-l2
+COUPLEDL2_CASE_D2 := D2
+COUPLEDL2_CASE_D1 := D1
+COUPLEDL2_CASE_P1 := P1
+COUPLEDL2_CASE_P2 := P2
+COUPLEDL2_CASE_P3 := P3
+COUPLEDL2_CASE_P4 := P4
+COUPLEDL2_CASE_P5 := P5
+COUPLEDL2_CASE_Q1 := Q1
 
 COUPLEDL2_VERIFY_CONFIG := ./configs/coupledL2-verify.tltest.ini
 
@@ -293,24 +293,24 @@ run_$(1): FORCE tltest-config-$(1)
 	@bash ./scripts/run_v3lt.sh
 endef
 
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_COPY_EQUALITY),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_COPY_EQUALITY)/Chisel,verify,./dut/CoupledL2_$(COUPLEDL2_CASE_COPY_EQUALITY),Verilog))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_WRITE_READ),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_WRITE_READ)/Chisel,verify,./dut/CoupledL2_$(COUPLEDL2_CASE_WRITE_READ),Verilog))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V0),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_DEADLOCK_V0)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_DEADLOCK_V0),VerilogCodes/L2L3L2))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V1),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_DEADLOCK_V1)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_DEADLOCK_V1),VerilogCodes/L2L3L2))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V2),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_DEADLOCK_V2)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_DEADLOCK_V2),VerilogCodes/L2L3L2))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V3),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_DEADLOCK_V3)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_DEADLOCK_V3),VerilogCodes/L2L3L2))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V4),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_DEADLOCK_V4)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_DEADLOCK_V4),Verilog/L2L3L2))
-$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_PEER_L2),$(XIANGSHAN_CASES_ROOT)/$(COUPLEDL2_CASE_PEER_L2)/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_PEER_L2),Verilog/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_D2),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Consistency/D2/Chisel,verify,./dut/CoupledL2_$(COUPLEDL2_CASE_D2),Verilog))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_D1),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Consistency/D1/Chisel,verify,./dut/CoupledL2_$(COUPLEDL2_CASE_D1),Verilog))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_P1),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Progress/P1/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_P1),VerilogCodes/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_P2),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Progress/P2/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_P2),VerilogCodes/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_P3),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Progress/P3/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_P3),VerilogCodes/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_P4),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Progress/P4/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_P4),VerilogCodes/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_P5),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Progress/P5/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_P5),Verilog/L2L3L2))
+$(eval $(call DEFINE_COUPLEDL2_VERIFY_VARIANT,coupledL2-verify-$(COUPLEDL2_CASE_Q1),$(XIANGSHAN_CASES_ROOT)/XiangShan-CoupledL2-Legality/Q1/Chisel,verify-l2l3l2,./dut/CoupledL2_$(COUPLEDL2_CASE_Q1),Verilog/L2L3L2))
 
 coupledL2-verify-all-v3: \
-	coupledL2-verify-$(COUPLEDL2_CASE_COPY_EQUALITY)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_WRITE_READ)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V0)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V1)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V2)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V3)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_DEADLOCK_V4)-v3 \
-	coupledL2-verify-$(COUPLEDL2_CASE_PEER_L2)-v3
+	coupledL2-verify-$(COUPLEDL2_CASE_D2)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_D1)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_P1)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_P2)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_P3)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_P4)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_P5)-v3 \
+	coupledL2-verify-$(COUPLEDL2_CASE_Q1)-v3
 
 
 -include ./main/build/Makefile.config
