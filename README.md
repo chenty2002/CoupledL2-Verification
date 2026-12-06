@@ -130,7 +130,7 @@ python code/preprocess_sva.py --case P1 --dry-run
 
 [`code/XiangShan-CoupledL2-Param-Tuning/`](code/XiangShan-CoupledL2-Param-Tuning/README.md) provides ordered parameter search for two Message Generators, two CoupledL2 caches, HuanCun L3, and RAM. Its search and result-classification code comes from [param_tuning](https://github.com/chenty2002/param_tuning). Sources and dependencies are ordinary files in this repository.
 
-The `l1.*` configuration fields describe Message Generator directory geometry and transaction entries. The runner checks core properties and separate workloads for cache service, contention, refill handling, and probes. A feasible candidate needs a waveform for every required cover and an independent recheck before the search reports a minimum. Runtime output and experiment results are ignored.
+The `l1.*` configuration fields describe Message Generator directory geometry and transaction entries. The runner checks core properties, refill readiness, directory placement and ProbeAck, and three-request bursts on all four client and L2 links. A feasible candidate needs a waveform for every required cover and an independent recheck before the search reports a minimum. Runtime output and experiment results are ignored.
 
 Run this separate flow from its own directory:
 

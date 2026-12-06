@@ -1,71 +1,53 @@
-"""Bind read-only monitors to the physical slots, directory copies and TL ports."""
+"""Connect tuning monitors to the Generator and L2 TileLink signals."""
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 L2 = "coupledL2.slices_0"
 
 
-def instance(module, name, ports, parameters=""):
-    connections = ",\n  ".join(f".{port}({value})" for port, value in ports.items())
-    return f"bind VerifyTop {module} {parameters} {name}(\n  {connections});\n"
-
-
-def pair_bindings(p):
-    result = []
-    for layer, root, count in (("l1", None, 2), ("l2", "coupledL2", 2), ("l3", "l3", 1)):
-        n = p[f"{layer}.mshrs"]
-        for i in range(count):
-            ports = dict(clock="clock", reset="reset")
-            if layer == "l1":
-                ports.update(live=f"generatorObserve_{i}_live", take=f"generatorObserve_{i}_take")
-            else:
-                suffix = f"_{i}" if i else ""
-                slice_name = f"{root}{suffix}.slices_0"
-                path = slice_name + (".ms_" if layer == "l3" else ".mshrCtl.mshrs_")
-                for port, signal in (("live", "io_status_valid"), ("take", "io_alloc_valid")):
-                    ports[port] = "{" + ", ".join(f"{path}{j}.{signal}" for j in reversed(range(n))) + "}"
-            name = f"service_{layer}" + (f"_{i}" if count > 1 else "")
-            result.append(instance("MshrPairCheck", name, ports,
-                                   f"#(.N({n}), .PAIR_DEADLINE({3 if layer == 'l2' else 2}))"))
-    return "".join(result)
-
-
-def workload_binding(p, suite):
-    w = p["ram.width"]
-    sets = p["l2.sets"]
+def row_binding(p):
     directory = L2 + ".directoryTest"
-    pipe = L2 + ".mainPipe"
-    def write_addr(d):
-        return "{" + d + ".io_tagWReq_bits_wtag," + d + ".io_tagWReq_bits_set,1'b0}"
+
     def resident(address):
-        tag, row = divmod(address // 2, sets)
+        tag, row = divmod(address // 2, p["l2.sets"])
         terms = [f"({directory}.io_stateArray_{row}_{i}!=0 && {directory}.io_tagArray_{row}_{i}=={tag})"
                  for i in range(p["l2.ways"])]
         return "(" + " || ".join(terms) + ")"
-    def fills(addresses):
-        return "{" + ",".join(f"({directory}.io_tagWReq_valid && {write_addr(directory)}=={addr})"
-                              for addr in addresses) + "}"
-    ports = dict(clock="clock", reset="reset")
-    if suite == "rowprobe":
-        ports.update(aw1="generatorObserve_0_write", addr1="generatorObserve_0_writeAddress",
-                     row1="generatorObserve_0_writeSet", aw2=directory + ".io_tagWReq_valid",
-                     addr2=write_addr(directory), row2=directory + ".io_tagWReq_bits_set")
-        b, c = L2 + ".io_out_b_", L2 + ".io_out_c_"
-        ports.update(both_resident=resident(0) + " && " + resident(4),
-                     bprobe=b+"valid && "+b+"ready", baddr=b+"bits_address", bsrc=b+"bits_source",
-                     cack=f"{c}valid && {c}ready && ({c}bits_opcode==4 || {c}bits_opcode==5)",
-                     cdata=c+"bits_opcode==5", caddr=c+"bits_address", csrc=c+"bits_source")
-        return instance("RowProbe", "rowprobe", ports, f"#(.W({w}))")
-    for i in range(2):
-        ports[f"request{i}"] = f"io_{i}_inputValid && !io_{i}_inputStore"
-        ports[f"addr{i}"] = f"io_{i}_inputAddr"
-        ports[f"cmd{i}"] = f"{{io_{i}_inputNeedT,io_{i}_inputRequestType}}"
-    hit = (f"{pipe}.task_s3_valid && !{pipe}.task_s3_bits_mshrTask && {pipe}.task_s3_bits_channel[0] && "
-           f"({pipe}.task_s3_bits_opcode==6 || {pipe}.task_s3_bits_opcode==7) && {pipe}.io_dirResp_s3_hit")
-    block = "{" + pipe + ".task_s3_bits_tag," + pipe + ".task_s3_bits_set,1'b0}"
-    if suite == "warm":
-        ports.update(fill=fills((8, 4, 0)), resident="{"+",".join(resident(a) for a in (8, 4, 0))+"}",
-                     hit_warm=hit+" && ("+" || ".join(f"{block}=={a}" for a in (0, 4, 8))+")")
-        return instance("Warm", "monitor", ports, f"#(.W({w}))")
-    ports.update(anchor=resident(0), noise_fill=fills((28, 20, 12, 4)), hit_anchor=hit+f" && {block}==0")
-    return instance("Interference", "pressure", ports, f"#(.W({w}))")
+
+    b, c = L2 + ".io_out_b_", L2 + ".io_out_c_"
+    ports = dict(
+        clock="clock", reset="reset",
+        aw1="generatorObserve_0_write", addr1="generatorObserve_0_writeAddress", row1="generatorObserve_0_writeRow",
+        aw2=directory + ".io_tagWReq_valid",
+        addr2="{" + directory + ".io_tagWReq_bits_wtag," + directory + ".io_tagWReq_bits_set,1'b0}",
+        row2=directory + ".io_tagWReq_bits_set",
+        both_resident=resident(0) + " && " + resident(4),
+        bprobe=b+"valid && "+b+"ready", baddr=b+"bits_address", bsrc=b+"bits_source",
+        cack=f"{c}valid && {c}ready && ({c}bits_opcode==4 || {c}bits_opcode==5)",
+        cdata=c+"bits_opcode==5", caddr=c+"bits_address", csrc=c+"bits_source",
+    )
+    connections = ",\n  ".join(f".{port}({value})" for port, value in ports.items())
+    row_width = (p["l1.ways"] * p["l1.sets"] - 1).bit_length()
+    return (f"bind VerifyTop RowProbe #(.W({p['ram.width']}), .GEN_ROW_WIDTH({row_width})) "
+            f"rowprobe(\n  {connections});\n")
+
+
+def burst_binding(p):
+    result = []
+    for i in range(4):
+        if i < 2:
+            prefix = f"generatorObserve_{i}_"
+            a_fire, a_op = prefix + "aFire", prefix + "aOpcode"
+            d_fire, d_op = prefix + "dFire", prefix + "dOpcode"
+            source, address, response = (prefix + key for key in ("aSource", "aAddress", "dSource"))
+        else:
+            link = (L2 if i == 2 else "coupledL2_1.slices_0") + ".io_out_"
+            a_fire, a_op = f"{link}a_valid && {link}a_ready", link + "a_bits_opcode"
+            d_fire, d_op = f"{link}d_valid && {link}d_ready", link + "d_bits_opcode"
+            source, address, response = (link + key for key in ("a_bits_source", "a_bits_address", "d_bits_source"))
+        issue = f"{a_fire} && ({a_op}==6 || {a_op}==7)"
+        grant = f"{d_fire} && ({d_op}==4 || {d_op}==5)"
+        result.append(f"bind VerifyTop Burst #(.W({p['ram.width']})) stream{i}("
+                      f"clock,reset,{issue},{source},{address},{grant},{response});")
+    result.append("bind VerifyTop BothClients overlap(clock,reset,{stream0.done,stream1.done,stream2.done,stream3.done});")
+    return "\n".join(result) + "\n"

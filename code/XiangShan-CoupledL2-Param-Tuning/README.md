@@ -39,7 +39,7 @@ python3 runner.py --search
 
 `list` shows candidates in order. `prepare` writes the next candidate description, and `summary` reads saved results. The default runner processes one candidate. `--search` continues through ordered candidates, independently rechecks the first feasible candidate, and stops at a minimum, an exhausted space, a candidate limit, or an unresolved result.
 
-Both scripts accept `--config` and `--runs`. The default output location is `verilog/runs-row-probe/<candidate-id>/`. Use `--runs PATH` to choose a different output directory. Run only one runner at a time to avoid shared Mill and JasperGold state conflicts.
+Both scripts accept `--config` and `--runs`. The default output location is `verilog/runs-generator/<candidate-id>/`. Use `--runs PATH` to choose a different output directory. Run only one runner at a time to avoid shared Mill and JasperGold state conflicts.
 
 The runner invokes `coupledL2Verification.ParamVerifyTop` with all 16 parameters as `key=value` arguments and an output path. From this directory, `make -C Chisel verify` processes one ordered candidate, and `make -C Chisel auto` runs the ordered search with recheck. The root repository's indexed `make verify` flow is separate from this search.
 
@@ -57,7 +57,7 @@ The runner invokes `coupledL2Verification.ParamVerifyTop` with all 16 parameters
 | `l1/l2/l3.channelBytes` | Fixed at 1 |
 | `ram.width` | RAM address width, from 5 through 32 bits |
 
-The `l1.*` field names also identify Message Generator checks in the property manifest. Each generator enables `retainedGrantCopy` and has exactly `l1.mshrs` ordinary entries, with source IDs in `[0, l1.mshrs)`. Its request inputs select valid, address, Acquire or Release, permission, store enable, and a 16-bit data value. Stores follow the generator's permission and conflict rules. Input addresses are not restricted to zero.
+The `l1.*` configuration fields describe the Message Generators, whose core property labels use the `__generator_*` suffix. Each generator enables `retainedGrantCopy` and has exactly `l1.mshrs` ordinary entries, with source IDs in `[0, l1.mshrs)`. Its request inputs select valid, address, Acquire or Release, permission, store enable, and a 16-bit data value. Stores follow the generator's permission and conflict rules. Input addresses are not restricted to zero.
 
 Candidates are ordered lexicographically by:
 
@@ -68,21 +68,26 @@ Candidates are ordered lexicographically by:
 
 The capacity score counts Message Generator directory data and cache data; it does not estimate all implementation storage. Search does not assume that feasibility is monotonic in any parameter.
 
-Static constraints require at least two ways and two transaction or MSHR entries per layer, with power-of-two set counts of at least two. The RAM address width is between 5 and 32 bits, and every layer must satisfy `4*sets <= 2**ram.width` so RAM can address two blocks per set. L3 must have at least as many sets as L2. Each Message Generator supports up to 16 transaction entries. The ranges in `search.json` define the candidate domain before these checks.
+Static checks require at least two ways, power-of-two set counts, and at least as many L3 sets as L2 sets. The row probe needs distinct L2 sets for blocks at byte addresses 0 and 4, so L2 must have at least four sets. The two blocks can occupy distinct physical Message Generator directory rows in the same set or in different sets.
 
-The isolated row-probe cover uses byte addresses 0 and 4. With two-byte blocks, the set index is `(address // 2) % sets`. The two blocks must share a Message Generator set and occupy distinct L2 sets. Python filters candidates by this relation, and Scala checks it again at generation. JasperGold must still find the actual directory writes, residency, Probe, and matching final ProbeAck beat. RAM uses one-byte beats and `TLFragmenter(1, 2)`.
+The burst cover needs at least three Acquire source IDs per Message Generator and L2 link. L3 still requires at least two ordinary MSHRs. Each Message Generator supports up to 16 entries. RAM address width must be between 5 and 32 bits, and each layer must satisfy `4*sets <= 2**ram.width` so RAM can address two blocks per set. RAM uses one-byte beats and `TLFragmenter(1, 2)`. The ranges in `search.json` define the candidate domain before these checks.
 
 The search filters per-parameter values and partitions valid domains by RAM width and L2 sets before merging ordered candidate streams. `rank` counts statically eligible candidates; `total` counts the original space, `eligible_total` counts eligible candidates, and `counts.static_reject` counts bulk pruning. `attempted` counts eligible candidates with saved results. `prepare` stores pruning information and candidate descriptions without creating a directory for every invalid combination. Existing outputs are preserved.
 
 ## Parameter checks
 
-Parameter assertions are enabled once reset has been sampled on a clock edge. `formal/manifest.py` expands the expected properties for each candidate. JasperGold evaluates the core properties and eight workload and protocol suites in separate environments. [Workload property list](formal/properties.json)
+Parameter assertions are enabled once reset has been sampled on a clock edge. JasperGold evaluates each suite in a separate environment. [Bound property list](formal/properties.json) · [Core property expansion](formal/manifest.py)
 
-The core checks observe directory rows, address decoding, slot allocation and retirement, backpressure, and TileLink transfers. The `l1` checks observe the Message Generator. Its Acquire slot checks track the request from allocation through retirement. Its backpressure check covers shared Acquire and Release capacity. The link checks match each accepted Acquire to its Grant or both GrantData beats by source ID, size, and sink as applicable. The two L2 covers still require actual directory misses that allocate an MSHR. A shared L3 cover tracks contention and a matching Probe during the lifetime of one occupied slot.
+| Suite | Checks | Proof limit |
+| --- | --- | ---: |
+| `core` | Message Generator Acquire slot allocation and retirement, backpressure, and A-channel stability. L2 and L3 directory and transaction checks, with L2 miss allocation covers, L3 contention and assembly checks, and RAM readback | 180 s |
+| `eligible` | Refill service readiness when an eligible request follows a consumed line | 60 s |
+| `rows` | Writes of blocks 0 and 4 into distinct Message Generator directory rows and distinct L2 sets, with both blocks resident in L2 before a Probe and its matching final ProbeAck beat | 60 s |
+| `burst` | On each of the two Message Generator links and two L2 links, three Acquires on distinct blocks and source IDs before a Grant, followed by a matching Grant. All four link observations must occur in one trace | 60 s |
 
-The workload monitors check cold service, bus contention, crossed refill delivery, refill restart, a private working set, hot-line retention under interference, and the isolated row probe. Generator-side bindings observe real slot allocations, directory writes, and A/D handshakes exported by the Chisel top. Cold, private-working-set, and interference profiles include generator input validity and drive requests without stores. Crossed refill coverage uses the adapted model's unconstrained request inputs.
+Message Generator retirement follows the slot's actual transition to idle. The row observer reports the physical directory entry selected by the commit logic. L2 MSHR uniqueness applies within each request channel, allowing separate Acquire and Probe slots to track the same block.
 
-The runner can screen some small-entry candidates with a required service assertion before running the complete suite. An early rejection needs a processed counterexample and its waveform. With wider addresses, screening can restrict accesses to the low 32 bytes. Above 12 bits, the script checks the generated RAM equations and verifies that the low-address RAM model is bound to the physical instance. Feasibility requires the full suite on the full RTL.
+For candidates with up to four L3 MSHRs, the runner can screen the required refill-readiness assertion before evaluating the complete set. Early rejection requires a processed counterexample and its waveform. For wider addresses, screening can limit accesses to the low 32 bytes. Above 12 bits, the script checks the generated RAM equations and confirms that the low-address RAM model is bound to the physical instance. Feasibility requires the full suites on the full RTL.
 
 ## Results and recheck
 
@@ -90,7 +95,7 @@ Candidate statuses are `static_reject`, `compile_failed`, `cex`, `tool_failed`, 
 
 A feasible result requires successful generation, complete assertion and cover lists, processed statuses, and a waveform for every required cover. `feasible_proved` requires all selected assertions to be proved. `bounded_no_cex` permits supported unresolved assertion statuses only when their suite reaches its configured proof limit. A counterexample must come from a required assertion and have a recorded waveform. A candidate-dependent elaboration failure rejects the candidate. Other build or tool failures stop the search.
 
-The core suite has a 180-second proof limit. The other suites have limits between 25 and 60 seconds, and the bus suite can retry an unresolved burst cover for another 30 seconds. The runner allows 900 seconds for generation and 2100 seconds for the complete JasperGold invocation. [Suite configuration](formal/verify.py)
+The runner allows 900 seconds for generation and 2100 seconds for the complete JasperGold invocation. [Suite configuration](formal/verify.py)
 
 Each suite records its log, property statuses, and waveforms in the candidate directory. The runner records the candidate and source and tool information in `result.json`. `--search` updates `search_summary.json` in the selected runs directory.
 

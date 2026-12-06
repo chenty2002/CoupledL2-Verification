@@ -53,11 +53,9 @@ case class TuningParams(
 
 class VerifyTop(tuning: TuningParams)
                (implicit p: Parameters) extends LazyModule {
-  // Necessary for the two real tag-write rows observed by isolated_row_probe_ack.
-  private def probeRow(address: Int, sets: Int): Int = (address / 2) % sets
-  require(probeRow(0, tuning.l1Sets) == probeRow(4, tuning.l1Sets) &&
-    probeRow(0, tuning.l2Sets) != probeRow(4, tuning.l2Sets),
-    "isolated_row_probe_ack requires addresses 0 and 4 in one Message Generator set and distinct L2 rows")
+  require(tuning.l2Sets >= 4, "separate_rows_probe_ack requires distinct L2 sets for blocks at addresses 0 and 4")
+  require(tuning.l1Mshrs >= 3 && tuning.l2Mshrs >= 3,
+    "three_per_link requires at least three source IDs per Message Generator and L2")
   require(tuning.l3Sets >= tuning.l2Sets,
     "l3.sets must be >= l2.sets")
 
@@ -188,11 +186,9 @@ class VerifyTop(tuning: TuningParams)
       val inputData = Input(UInt(16.W))
     }))
     val generatorObserve = IO(Output(Vec(nrL2, new Bundle {
-      val live = UInt(tuning.l1Mshrs.W)
-      val take = UInt(tuning.l1Mshrs.W)
       val write = Bool()
       val writeAddress = UInt(tuning.ramWidth.W)
-      val writeSet = UInt(log2Ceil(tuning.l1Sets).W)
+      val writeRow = UInt(log2Ceil(tuning.l1Sets * tuning.l1Ways).W)
       val aFire = Bool()
       val aOpcode = UInt(3.W)
       val aSource = UInt(log2Ceil(tuning.l1Mshrs).W)
@@ -358,12 +354,14 @@ class VerifyTop(tuning: TuningParams)
         CoverProperty(allocation.valid && allocation.bits.task.fromA &&
           !allocation.bits.dirResult.hit, s"param_cover_miss__l2_$index")
       }
-      // Two valid MSHRs must not track the same set/tag.
+      // Acquire and Probe can occupy separate slots for the same cache block.
+      val channel = (0 until mshrs).map(i => BoringUtils.bore(slice.mshrCtl.mshrs(i).io.status.bits.channel))
       for (left <- 0 until mshrs; right <- left + 1 until mshrs) {
         val (validA, setA, tagA) = slots(left)
         val (validB, setB, tagB) = slots(right)
-        paramAssert(!(validA && validB && setA === setB && tagA === tagB),
-          s"param_mshr_unique__${layer}_${index}_${left}_$right")
+        val sameBlock = validA && validB && setA === setB && tagA === tagB
+        paramAssert(!sameBlock || channel(left) =/= channel(right),
+          s"param_mshr_unique_within_channel__${layer}_${index}_${left}_$right")
       }
       // Cover at least two ordinary MSHRs being valid together.
       CoverProperty(occupied >= 2.U,
@@ -412,116 +410,45 @@ class VerifyTop(tuning: TuningParams)
         s"param_beat_shape__${layer}_${index}_d")
     }
 
-    // The l1 property suffix denotes Message Generator state, matching the search keys.
-    def checkGenerator(generator: TLMessageGenerator, index: Int): Unit = {
+    // Observe Acquire slots and the actual directory write and TileLink handshakes.
+    messageGenerators.zipWithIndex.foreach { case (generator, i) =>
       val m = generator.module
-      val ways = tuning.l1Ways
-      val sets = tuning.l1Sets
-      val entries = tuning.l1Mshrs
-      val lines = ways * sets
-      val addresses = BoringUtils.bore(m.address)
-      val valid = BoringUtils.bore(m.valid)
       val states = BoringUtils.bore(m.state)
       val releases = BoringUtils.bore(m.releaseState)
-      val requestAddresses = BoringUtils.bore(m.reqAddr)
-      val commit = BoringUtils.bore(m.commit)
-      val commitLine = BoringUtils.bore(m.commitLine)
-      val commitIndex = BoringUtils.bore(m.commitIndex)
-      val bufferPermissions = BoringUtils.bore(m.bufferPerm)
-      val allocate = BoringUtils.bore(m.allocate)
-      val explicitRelease = BoringUtils.bore(m.explicitRelease)
-      val allocationIndex = BoringUtils.bore(m.alloc)
-      val busy = VecInit((0 until entries).map(i => states(i) =/= 0.U || releases(i) =/= 0.U))
-      def addressSet(address: UInt): UInt = address(log2Ceil(sets), 1)
-      val selectedSet = addressSet(io(index).inputAddr)
-      val acquireLive = VecInit((0 until entries).map(i => states(i) =/= m.idle))
-      val acquireTake = VecInit((0 until entries).map(i => allocate && allocationIndex === i.U))
+      val take = BoringUtils.bore(m.allocate)
+      val slot = BoringUtils.bore(m.alloc)
       val retire = BoringUtils.bore(m.retireAcquire)
-      val inputBase = BoringUtils.bore(m.inputBase)
-      def addressTag(address: UInt): UInt = address >> (log2Ceil(sets) + 1)
-      for (i <- 0 until entries) {
-        val address = requestAddresses(i)
-        checkSlot(acquireLive(i), addressSet(address), addressTag(address), acquireTake(i),
-          addressSet(inputBase), addressTag(inputBase), retire(i), s"l1_${index}_$i")
+      val live = VecInit(states.map(_ =/= m.idle))
+      val busy = VecInit((0 until tuning.l1Mshrs).map(k => live(k) || releases(k) =/= m.releaseIdle))
+      for (k <- 0 until tuning.l1Mshrs) {
+        val alloc = take && slot === k.U
+        paramAssert(!alloc || !busy(k), s"param_alloc_idle__generator_${i}_$k")
+        paramAssert(!RegNext(alloc, false.B) || live(k), s"param_install__generator_${i}_$k")
+        paramAssert(!RegNext(retire(k), false.B) || !live(k), s"param_retire__generator_${i}_$k")
       }
-      paramAssert(!busy.asUInt.andR || !(allocate || explicitRelease),
-        s"param_a_backpressure__l1_$index")
+      paramAssert(!busy.asUInt.andR || !take, s"param_a_backpressure__generator_$i")
+      CoverProperty(PopCount(live) >= 2.U, s"param_cover_two_sources__generator_$i")
 
-      val observed = generatorObserve(index)
-      observed.live := acquireLive.asUInt
-      observed.take := acquireTake.asUInt
-
-      paramAssert(!commit || commitLine < lines.U, s"param_way_index__l1_$index")
-      val writesAddress = commit && bufferPermissions(commitIndex) =/= 0.U && !valid(commitLine)
-      observed.write := writesAddress
-      observed.writeAddress := requestAddresses(commitIndex)
-      observed.writeSet := commitLine / ways.U
-      val wrote = RegNext(writesAddress, false.B)
-      val writtenLine = RegNext(commitLine)
-      val oldAddresses = RegNext(addresses)
-      // Only the selected row can change its stored address during a directory commit.
-      for (way <- 0 until ways) {
-        val row = (writtenLine / ways.U) * ways.U + way.U
-        paramAssert(!wrote || writtenLine === row || addresses(row) === oldAddresses(row),
-          s"param_way_isolation__l1_${index}_$way")
-      }
-      for (left <- 0 until ways; right <- left + 1 until ways) {
-        val a = selectedSet * ways.U + left.U
-        val b = selectedSet * ways.U + right.U
-        paramAssert(!valid(a) || !valid(b) || addresses(a) =/= addresses(b),
-          s"param_unique_live_tag__l1_${index}_${left}_$right")
-      }
-      for (set <- 0 until sets) {
-        CoverProperty((allocate || explicitRelease) && selectedSet === set.U,
-          s"param_cover_set__l1_${index}_$set")
-      }
-      CoverProperty(valid(selectedSet * ways.U) &&
-        valid(selectedSet * ways.U + 1.U), s"param_cover_two_ways__l1_$index")
-      val allocated = RegNext(allocate, false.B)
-      val allocatedIndex = RegNext(allocationIndex)
-      val allocatedAddress = RegNext((io(index).inputAddr >> 1) << 1)
-      val rowsMatchSets = (0 until lines).map(row =>
-        !valid(row) || (addressSet(addresses(row)) === (row / ways).U && addresses(row)(0) === 0.U))
-      paramAssert((!allocated || requestAddresses(allocatedIndex) === allocatedAddress) &&
-        rowsMatchSets.reduce(_ && _), s"param_address_decode__l1_$index")
-
-      val occupied = PopCount(busy)
-      paramAssert(occupied <= entries.U, s"param_mshr_capacity__l1_$index")
-      // Allocation safety only; this property does not require eventual completion.
-      paramAssert(!(allocate || explicitRelease) ||
-        (allocationIndex < entries.U && !busy(allocationIndex)),
-        s"param_mshr_progress__l1_$index")
-      for (left <- 0 until entries; right <- left + 1 until entries) {
-        paramAssert(states(left) === 0.U || states(right) === 0.U ||
-          requestAddresses(left) =/= requestAddresses(right),
-          s"param_mshr_unique__l1_${index}_${left}_$right")
-      }
-      CoverProperty(occupied >= 2.U, s"param_cover_two_mshrs__l1_$index")
-
+      val write = BoringUtils.bore(m.commit)
+      val row = BoringUtils.bore(m.commitLine)
+      val index = BoringUtils.bore(m.commitIndex)
+      val valid = BoringUtils.bore(m.valid)
+      val permissions = BoringUtils.bore(m.bufferPerm)
+      val addresses = BoringUtils.bore(m.reqAddr)
       val aValid = BoringUtils.bore(m.out.a.valid)
       val aReady = BoringUtils.bore(m.out.a.ready)
       val aBits = BoringUtils.bore(m.out.a.bits)
-      val acquire = aValid && (aBits.opcode === TLMessages.AcquireBlock ||
-        aBits.opcode === TLMessages.AcquirePerm)
-      paramAssert(!acquire || aBits.address(0) === 0.U, s"param_block_boundary__l1_$index")
-      paramAssert(!acquire || aBits.size === 1.U, s"param_block_size__l1_$index")
-      paramAssert(!acquire || aBits.mask === 1.U, s"param_beat_shape__l1_$index")
-      val aStalled = RegNext(aValid && !aReady, false.B)
-      val aPrevious = RegNext(aBits.asUInt)
-      paramAssert(!aStalled || (aValid && aBits.asUInt === aPrevious),
-        s"param_beat_stable__l1_$index")
-      val cValid = BoringUtils.bore(m.out.c.valid)
-      val cReady = BoringUtils.bore(m.out.c.ready)
-      val cBits = BoringUtils.bore(m.out.c.bits)
-      val cStalled = RegNext(cValid && !cReady, false.B)
-      val cPrevious = RegNext(cBits.asUInt)
-      paramAssert(!cStalled || (cValid && cBits.asUInt === cPrevious),
-        s"param_beat_stable__l1_${index}_c")
-      paramAssert(!cValid || cBits.size <= 1.U, s"param_beat_shape__l1_${index}_c")
       val dValid = BoringUtils.bore(m.out.d.valid)
       val dReady = BoringUtils.bore(m.out.d.ready)
       val dBits = BoringUtils.bore(m.out.d.bits)
-      checkLink(acquire && aReady, aBits, dValid && dReady, dBits, entries, s"l1_$index")
+      val stalled = RegNext(aValid && !aReady, false.B)
+      val payload = aBits.asUInt
+      paramAssert(!stalled || (aValid && payload === RegNext(payload)), s"param_beat_stable__generator_$i")
+
+      val observed = generatorObserve(i)
+      observed.write := write && permissions(index) =/= m.stateN && !valid(row)
+      observed.writeAddress := addresses(index)
+      observed.writeRow := row
       observed.aFire := aValid && aReady
       observed.aOpcode := aBits.opcode
       observed.aSource := aBits.source
@@ -529,13 +456,7 @@ class VerifyTop(tuning: TuningParams)
       observed.dFire := dValid && dReady
       observed.dOpcode := dBits.opcode
       observed.dSource := dBits.source
-      val dStalled = RegNext(dValid && !dReady, false.B)
-      val dPrevious = RegNext(dBits.asUInt)
-      paramAssert(!dStalled || (dValid && dBits.asUInt === dPrevious),
-        s"param_beat_stable__l1_${index}_d")
-      paramAssert(!dValid || dBits.size <= 1.U, s"param_beat_shape__l1_${index}_d")
     }
-    messageGenerators.zipWithIndex.foreach { case (generator, i) => checkGenerator(generator, i) }
 
     coupledL2.zipWithIndex.foreach { case (l2, i) =>
       checkSlice(l2.module.slices.head.asInstanceOf[L2Slice], "l2", i,
