@@ -23,7 +23,7 @@ And in the first if(reset) begin block:
 
 Usage:
     python preprocess_sva.py [--dry-run]
-    python preprocess_sva.py --case P1
+    python preprocess_sva.py --case deadlock_v0
     python preprocess_sva.py --case all
 """
 
@@ -38,10 +38,10 @@ from typing import Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CASE_DIRS: Dict[str, str] = {
-    "P1": "XiangShan-CoupledL2-Progress/P1",
-    "P2": "XiangShan-CoupledL2-Progress/P2",
-    "P3": "XiangShan-CoupledL2-Progress/P3",
-    "P4": "XiangShan-CoupledL2-Progress/P4",
+    "deadlock_v0": "XiangShan-CoupledL2-Progress/deadlock_v0",
+    "deadlock_v1": "XiangShan-CoupledL2-Progress/deadlock_v1",
+    "deadlock_v2": "XiangShan-CoupledL2-Progress/deadlock_v2",
+    "deadlock_v3": "XiangShan-CoupledL2-Progress/deadlock_v3",
 }
 
 
@@ -358,7 +358,7 @@ def main():
         "--case", default="all",
         help=(
             "Deadlock case to preprocess. "
-            "Use one of P1 through P4 or all "
+            "Use one of deadlock_v0 through deadlock_v3 or all "
             "(default: all)."
         )
     )

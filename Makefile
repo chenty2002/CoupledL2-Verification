@@ -3,15 +3,15 @@
 .PHONY: tltest tltest-help native-l1 native-l1-help all
 
 .PHONY: verify help ablation-help \
-	0 1 2 3 4 5 6 7 Q2 Q3 Q4 Q5 \
-	D2 \
-	D1 \
-	P1 \
-	P2 \
-	P3 \
-	P4 \
-	P5 \
-	Q1
+	0 1 2 3 4 5 6 7 l2l3_T_TT l2l3_T_B l2l3_TT_TT l2l3_TT_B \
+	copy_equality \
+	write_read \
+	deadlock_v0 \
+	deadlock_v1 \
+	deadlock_v2 \
+	deadlock_v3 \
+	deadlock_v4 \
+	peer_l2_TT-B
 
 IDX_FROM_GOALS := $(word 2,$(MAKECMDGOALS))
 IDX ?= $(IDX_FROM_GOALS)
@@ -28,20 +28,20 @@ define PRINT_MAPPING
 echo "Usage: make verify <ID>  (or: make verify IDX=<ID>)"; \
 echo "XiangShan size mode: VERIFY_MODE=small|large (default: $(VERIFY_MODE))"; \
 echo "Ablation mode: VERIFY_ABLATION=none|wo-bounded-liveness (default: $(VERIFY_ABLATION))"; \
-echo "Example: make verify D1 VERIFY_MODE=large"; \
-echo "Example: make verify P1 VERIFY_ABLATION=wo-bounded-liveness"; \
+echo "Example: make verify write_read VERIFY_MODE=large"; \
+echo "Example: make verify deadlock_v0 VERIFY_ABLATION=wo-bounded-liveness"; \
 echo "TL-Test baseline: make tltest <case-or-index> (see: make tltest-help)"; \
 echo "Native-L1 baseline: make native-l1 (see: make native-l1-help)"; \
-echo "Cases P1-P5, D1-D2, Q1-Q5. Q2-Q5 support small only. Numeric aliases:"; \
-echo "  0: D2"; \
-echo "  1: D1"; \
-echo "  2: P1"; \
-echo "  3: P2"; \
-echo "  4: P3"; \
-echo "  5: P4"; \
-echo "  6: P5"; \
-echo "  7: Q1"; \
-echo "P1 uses CoupledL2AsL1. The other cases use Message Generator."; \
+echo "Cases deadlock_v0 through deadlock_v4, write_read, copy_equality, peer_l2_TT-B, and l2l3_T_TT through l2l3_TT_B. l2l3_T_TT through l2l3_TT_B support small only. Numeric aliases:"; \
+echo "  0: copy_equality"; \
+echo "  1: write_read"; \
+echo "  2: deadlock_v0"; \
+echo "  3: deadlock_v1"; \
+echo "  4: deadlock_v2"; \
+echo "  5: deadlock_v3"; \
+echo "  6: deadlock_v4"; \
+echo "  7: peer_l2_TT-B"; \
+echo "deadlock_v0 uses CoupledL2AsL1. The other cases use Message Generator."; \
 echo "Indices 0-7 support VERIFY_MODE=small|large."
 endef
 
@@ -51,10 +51,10 @@ echo "Supported ablation modes:"; \
 echo "  none"; \
 echo "  wo-bounded-liveness"; \
 echo "Applicable cases:"; \
-echo "  P1"; \
-echo "  P2"; \
-echo "  P3"; \
-echo "  P4"
+echo "  deadlock_v0"; \
+echo "  deadlock_v1"; \
+echo "  deadlock_v2"; \
+echo "  deadlock_v3"
 endef
 
 define PRINT_TLTEST_MAPPING
@@ -62,14 +62,14 @@ echo "Usage: make tltest <case>  (or: make tltest TLTEST_CASE=<case>)"; \
 echo "Input supports property ID or numeric alias:"; \
 echo "TL-Test simulation projects:"; \
 echo "  all: run all TL-Test ablation cases"; \
-echo "  0: D2"; \
-echo "  1: D1"; \
-echo "  2: P1"; \
-echo "  3: P2"; \
-echo "  4: P3"; \
-echo "  5: P4"; \
-echo "  6: P5"; \
-echo "  7: Q1"; \
+echo "  0: copy_equality"; \
+echo "  1: write_read"; \
+echo "  2: deadlock_v0"; \
+echo "  3: deadlock_v1"; \
+echo "  4: deadlock_v2"; \
+echo "  5: deadlock_v3"; \
+echo "  6: deadlock_v4"; \
+echo "  7: peer_l2_TT-B"; \
 echo "Optional: TLTEST_THREADS_BUILD=<n> TLTEST_VERIFY_MAX_CYCLE=<n>"
 endef
 
@@ -99,15 +99,15 @@ tltest:
 	fi; \
 	case "$$case_id" in \
 		all) tltest_case="all" ;; \
-		0) tltest_case="D2" ;; \
-		1) tltest_case="D1" ;; \
-		2) tltest_case="P1" ;; \
-		3) tltest_case="P2" ;; \
-		4) tltest_case="P3" ;; \
-		5) tltest_case="P4" ;; \
-		6) tltest_case="P5" ;; \
-		7) tltest_case="Q1" ;; \
-		D2|D1|P1|P2|P3|P4|P5|Q1) tltest_case="$$case_id" ;; \
+		0) tltest_case="copy_equality" ;; \
+		1) tltest_case="write_read" ;; \
+		2) tltest_case="deadlock_v0" ;; \
+		3) tltest_case="deadlock_v1" ;; \
+		4) tltest_case="deadlock_v2" ;; \
+		5) tltest_case="deadlock_v3" ;; \
+		6) tltest_case="deadlock_v4" ;; \
+		7) tltest_case="peer_l2_TT-B" ;; \
+		copy_equality|write_read|deadlock_v0|deadlock_v1|deadlock_v2|deadlock_v3|deadlock_v4|peer_l2_TT-B) tltest_case="$$case_id" ;; \
 		*) \
 			echo "Invalid TLTEST_CASE: $$case_id"; \
 			$(PRINT_TLTEST_MAPPING); \
@@ -169,18 +169,18 @@ verify:
 			exit 1 ;; \
 	esac; \
 	case "$$idx" in \
-		2|P1) dir="XiangShan-CoupledL2-Progress/P1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P1.sv" ;; \
-		3|P2) dir="XiangShan-CoupledL2-Progress/P2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P2.sv" ;; \
-		4|P3) dir="XiangShan-CoupledL2-Progress/P3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P3.sv" ;; \
-		5|P4) dir="XiangShan-CoupledL2-Progress/P4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P4.sv" ;; \
-		6|P5) dir="XiangShan-CoupledL2-Progress/P5"; auto_target="auto-l2l3l2"; top_file="VerifyTop_P5.sv" ;; \
-		1|D1) dir="XiangShan-CoupledL2-Consistency/D1"; auto_target="auto"; top_file="VerifyTop_D1.sv" ;; \
-		0|D2) dir="XiangShan-CoupledL2-Consistency/D2"; auto_target="auto"; top_file="VerifyTop_D2.sv" ;; \
-		7|Q1) dir="XiangShan-CoupledL2-Legality/Q1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q1.sv" ;; \
-		Q2) dir="XiangShan-CoupledL2-Legality/Q2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q2.sv" ;; \
-		Q3) dir="XiangShan-CoupledL2-Legality/Q3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q3.sv" ;; \
-		Q4) dir="XiangShan-CoupledL2-Legality/Q4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q4.sv" ;; \
-		Q5) dir="XiangShan-CoupledL2-Legality/Q5"; auto_target="auto-l2l3l2"; top_file="VerifyTop_Q5.sv" ;; \
+		2|deadlock_v0) dir="XiangShan-CoupledL2-Progress/deadlock_v0"; auto_target="auto-l2l3l2"; top_file="VerifyTop_deadlock_v0.sv" ;; \
+		3|deadlock_v1) dir="XiangShan-CoupledL2-Progress/deadlock_v1"; auto_target="auto-l2l3l2"; top_file="VerifyTop_deadlock_v1.sv" ;; \
+		4|deadlock_v2) dir="XiangShan-CoupledL2-Progress/deadlock_v2"; auto_target="auto-l2l3l2"; top_file="VerifyTop_deadlock_v2.sv" ;; \
+		5|deadlock_v3) dir="XiangShan-CoupledL2-Progress/deadlock_v3"; auto_target="auto-l2l3l2"; top_file="VerifyTop_deadlock_v3.sv" ;; \
+		6|deadlock_v4) dir="XiangShan-CoupledL2-Progress/deadlock_v4"; auto_target="auto-l2l3l2"; top_file="VerifyTop_deadlock_v4.sv" ;; \
+		1|write_read) dir="XiangShan-CoupledL2-Consistency/write_read"; auto_target="auto"; top_file="VerifyTop_write_read.sv" ;; \
+		0|copy_equality) dir="XiangShan-CoupledL2-Consistency/copy_equality"; auto_target="auto"; top_file="VerifyTop_copy_equality.sv" ;; \
+		7|peer_l2_TT-B) dir="XiangShan-CoupledL2-Legality/peer_l2_TT-B"; auto_target="auto-l2l3l2"; top_file="VerifyTop_peer_l2_TT-B.sv" ;; \
+		l2l3_T_TT) dir="XiangShan-CoupledL2-Legality/l2l3_T_TT"; auto_target="auto-l2l3l2"; top_file="VerifyTop_l2l3_T_TT.sv" ;; \
+		l2l3_T_B) dir="XiangShan-CoupledL2-Legality/l2l3_T_B"; auto_target="auto-l2l3l2"; top_file="VerifyTop_l2l3_T_B.sv" ;; \
+		l2l3_TT_TT) dir="XiangShan-CoupledL2-Legality/l2l3_TT_TT"; auto_target="auto-l2l3l2"; top_file="VerifyTop_l2l3_TT_TT.sv" ;; \
+		l2l3_TT_B) dir="XiangShan-CoupledL2-Legality/l2l3_TT_B"; auto_target="auto-l2l3l2"; top_file="VerifyTop_l2l3_TT_B.sv" ;; \
 		*) \
 			echo "Invalid property ID: $$idx"; \
 			$(PRINT_MAPPING); \
@@ -195,8 +195,8 @@ verify:
 		fi; \
 	done; \
 	if [ "$$verify_ablation" = "wo-bounded-liveness" ]; then \
-		case "$$idx" in 2|3|4|5|P1|P2|P3|P4) ;; \
-			*) echo "This ablation only supports P1 through P4 (indices 2-5)."; exit 1 ;; \
+		case "$$idx" in 2|3|4|5|deadlock_v0|deadlock_v1|deadlock_v2|deadlock_v3) ;; \
+			*) echo "This ablation only supports deadlock_v0 through deadlock_v3 (indices 2-5)."; exit 1 ;; \
 		esac; \
 	fi; \
 	echo "Selected directory: $$dir"; \
@@ -213,9 +213,9 @@ verify:
 		echo "Apply ablation preprocessing in $$project_path/Verilog"; \
 		python code/preprocess_sva.py --root "$(XIANGSHAN_ROOT)" --case "$${dir##*/}" || exit $$?; \
 	fi; \
-	case "$$idx" in Q2|Q3|Q4|Q5) cd "$$project_path/Verilog" && exec jg -no_gui -tcl verify.tcl; exit 1 ;; esac; \
+	case "$$idx" in l2l3_T_TT|l2l3_T_B|l2l3_TT_TT|l2l3_TT_B) cd "$$project_path/Verilog" && exec jg -no_gui -tcl verify.tcl; exit 1 ;; esac; \
 	echo "Verify in $$project_path/Verilog: ./setup.sh $$top_file"; \
 	cd "$$project_path/Verilog" && ./setup.sh "$$top_file"
 
-0 1 2 3 4 5 6 7 Q2 Q3 Q4 Q5 all D2 D1 P1 P2 P3 P4 P5 Q1:
+0 1 2 3 4 5 6 7 l2l3_T_TT l2l3_T_B l2l3_TT_TT l2l3_TT_B all copy_equality write_read deadlock_v0 deadlock_v1 deadlock_v2 deadlock_v3 deadlock_v4 peer_l2_TT-B:
 	@:
