@@ -1,6 +1,6 @@
 # CoupledL2 Message Generator
 
-This repository verifies two CoupledL2 instances, a HuanCun L3 cache, and backing memory. Most cases use Message Generator clients at the TileLink boundary. The original progress case deadlock_v0 uses CoupledL2AsL1. Each verification project includes its cache implementation, observation modules, and assertions so that behavior can be examined across implementation variants.
+This repository verifies two CoupledL2 instances, a HuanCun L3 cache, and backing memory. Most cases use Message Generator clients at the TileLink boundary. Each verification project includes its cache implementation, observation modules, and assertions so that behavior can be examined across implementation variants.
 
 ```text
 Message Generator 0 -> CoupledL2 0 --\
@@ -25,7 +25,7 @@ code/
 
 | Project | Check or observed scenario | Waveform | Cycles |
 |---|---|---|---:|
-| [deadlock_v0](code/XiangShan-CoupledL2-Progress/deadlock_v0/Chisel/README.md) | Bounded progress with CoupledL2AsL1 | [deadlock_v0.fst](code/XiangShan-CoupledL2-Progress/deadlock_v0/deadlock_v0.fst) | 1,011 |
+| [deadlock_v0](code/XiangShan-CoupledL2-Progress/deadlock_v0/Chisel/README.md) | Hint traffic starves Probe | [deadlock_v0.fst](code/XiangShan-CoupledL2-Progress/deadlock_v0/deadlock_v0.fst) | 1,008 |
 | [deadlock_v1](code/XiangShan-CoupledL2-Progress/deadlock_v1/Chisel/README.md) | Single-way replacement wait | [deadlock_v1.fst](code/XiangShan-CoupledL2-Progress/deadlock_v1/deadlock_v1.fst) | 1,498 |
 | [deadlock_v2](code/XiangShan-CoupledL2-Progress/deadlock_v2/Chisel/README.md) | Two-way replacement wait | [deadlock_v2.fst](code/XiangShan-CoupledL2-Progress/deadlock_v2/deadlock_v2.fst) | 4,432 |
 | [deadlock_v3](code/XiangShan-CoupledL2-Progress/deadlock_v3/Chisel/README.md) | Two-way replacement wait | [deadlock_v3.fst](code/XiangShan-CoupledL2-Progress/deadlock_v3/deadlock_v3.fst) | 10,121 |
@@ -55,7 +55,7 @@ The verification projects contain:
 
 The verification tops instantiate `TLMessageGenerator` directly. The generator tracks cache-line addresses, permissions, data, outstanding acquisitions, Grant/GrantAck responses, probes, and Release/ReleaseAck exchanges. It also handles multibeat transfers and channel handshakes.
 
-Top-level inputs select the request address, Acquire or Release operation, exclusive-permission request, and store data. Stores take effect only when the generator holds the required permission. In `deadlock_v1` through `deadlock_v3`, valid inputs update a request-address register. Other projects use the address input directly. The generator's `in_valid` is tied high in the indexed verification tops. The parameter tuning top exposes valid as an input.
+Top-level inputs select the request address, Acquire or Release operation, exclusive-permission request, and store data. Stores take effect only when the generator holds the required permission. In `deadlock_v0`, the generator reuses the Release-with-store input combination as a legal Hint request with `PREFETCH_READ`. In `deadlock_v1` through `deadlock_v3`, valid inputs update a request-address register. Other projects use the address input directly. The generator's `in_valid` is tied high in the indexed verification tops. The parameter tuning top exposes valid as an input.
 
 The small profile typically uses 2-byte cache lines, 1-byte channel beats, four source IDs, and three ordinary transaction entries. Some projects enable `retainedGrantCopy`; its setting is defined in the corresponding `VerifyTop.scala`. Observation modules compare state and data exposed by the implementation. These checks do not establish coverage of all processor behaviors.
 
@@ -109,9 +109,9 @@ When invoking a top through Mill directly, set `VERIFY_MODE=small` or `VERIFY_MO
 
 l2l3_T_TT, l2l3_T_B, l2l3_TT_TT and l2l3_TT_B support only the small profile. Use `make verify l2l3_T_TT` or run `jg -no_gui -tcl verify.tcl` in the corresponding Verilog directory. TL-Test supports deadlock_v0 through deadlock_v4, write_read, copy_equality and peer_l2_TT-B.
 
-## deadlock_v0 with CoupledL2AsL1
+## deadlock_v0 with Message Generator
 
-Run `make verify deadlock_v0 VERIFY_MODE=small` from the repository root. The verification top defaults to `CoupledL2AsL1` for this case. The [archived waveform](code/XiangShan-CoupledL2-Progress/deadlock_v0/deadlock_v0.fst) records the original 1,011-cycle counterexample for the 1,000-cycle progress bound. See the [case notes](code/XiangShan-CoupledL2-Progress/deadlock_v0/cause.txt) for the probe-starvation sequence.
+Run `make verify deadlock_v0 VERIFY_MODE=small` from the repository root. The verification top defaults to `VERIFY_INPUT_MODE=message_generator`. The [archived waveform](code/XiangShan-CoupledL2-Progress/deadlock_v0/deadlock_v0.fst) records the 1,008-cycle counterexample for the 1,000-cycle progress bound, where repeated legal Hint requests keep an L3 Probe from entering the L2 RequestArb. See the [case notes](code/XiangShan-CoupledL2-Progress/deadlock_v0/cause.txt) for the Hint-starvation sequence.
 
 ## Parameter profiles and progress-check ablation
 
@@ -158,8 +158,7 @@ Native L1 uses the client in `Chisel/src/main/scala/nativeL1/`. Its `Chisel/Make
 
 ## Waveforms
 
-The table above links each case to its trace. deadlock_v0 uses CoupledL2AsL1.
-The other eleven cases use the small Message Generator profile.
+The table above links each case to its trace. All cases use the small Message Generator profile.
 The l2l3_T_TT, l2l3_T_B, l2l3_TT_TT and l2l3_TT_B traces contain selected JasperGold signals and recovered inputs through
 the failure cycle. Their monitors track directory writes for block 0.
 l2l3_T_TT, l2l3_T_B and l2l3_TT_TT came from grouped searches, and l2l3_TT_B from a single check.

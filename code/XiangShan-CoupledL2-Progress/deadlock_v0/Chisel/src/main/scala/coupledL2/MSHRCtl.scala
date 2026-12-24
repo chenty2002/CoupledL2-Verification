@@ -222,6 +222,9 @@ class MSHRCtl(implicit p: Parameters) extends L2Module with Formal {
           when(m.io.status.bits.channel === 1.U) {
             assert(timer <= 1000.U, "TimeOut")
           }
+          when(m.io.status.valid) {
+            assert(timer <= 1000.U, "TimeOutAnyChannel")
+          }
       }
       val enable = m.io.status.valid && m.io.status.bits.will_free
       XSPerfHistogram(cacheParams, "mshr_latency_" + Integer.toString(i, 10),

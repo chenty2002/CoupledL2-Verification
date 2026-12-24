@@ -135,6 +135,18 @@ def find_timer_assert_always_block(
     if always_start is None:
         return None, None, None
 
+    # Some assertions share a condition wire with an earlier timer check.
+    timer_aliases = {}
+    for line in lines[search_start:always_start]:
+        m_alias = re.match(
+            r"\s*wire\s+(_T_\w+)\s*=\s*(timers_\d+)\s*<=\s*([^;]+);", line
+        )
+        if m_alias:
+            timer_aliases[m_alias.group(1)] = (
+                m_alias.group(2),
+                m_alias.group(3).strip(),
+            )
+
     # Parse the block line by line
     asserts = []
     i = always_start + 1
@@ -168,9 +180,16 @@ def find_timer_assert_always_block(
                 if lines[i].strip() == "end":
                     i += 1
                 continue
-            else:
-                # Not a pure timer-assert block
-                return None, None, None
+            m_alias = re.match(r"\s+assert\((_T_\w+)\);", lines[i])
+            if m_alias and m_alias.group(1) in timer_aliases:
+                timer_name, bound_value = timer_aliases[m_alias.group(1)]
+                asserts.append((condition, timer_name, bound_value))
+                i += 1
+                if lines[i].strip() == "end":
+                    i += 1
+                continue
+            # Not a pure timer-assert block
+            return None, None, None
         else:
             # Unexpected content — not a pure timer-assert block
             return None, None, None

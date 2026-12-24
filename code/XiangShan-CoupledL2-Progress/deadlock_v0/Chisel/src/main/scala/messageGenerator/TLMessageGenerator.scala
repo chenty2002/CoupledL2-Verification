@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
+import freechips.rocketchip.tilelink.TLHints._
 import freechips.rocketchip.util.{BundleFieldBase, BundleKeyBase}
 import org.chipsalliance.cde.config.Parameters
 
@@ -74,6 +75,7 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
     val bufferPerm = Reg(Vec(n, UInt(2.W)))
     val ePending = RegInit(VecInit(Seq.fill(n)(false.B)))
     val needT = Reg(Vec(n, Bool()))
+    val slotHint = RegInit(VecInit(Seq.fill(n)(false.B)))
     val grow = Reg(Vec(n, UInt(2.W)))
     val grantSink = Reg(Vec(n, UInt(edge.bundle.sinkBits.W)))
     val grantBeat = RegInit(VecInit(Seq.fill(n)(0.U(beatIndexBits.W))))
@@ -126,6 +128,9 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
     val commit = commitMask.orR
     val commitLine = commitWays(commitIndex)
 
+    // Keep the standard generator input interface. Reuse the otherwise unused
+    // Release-with-store input combination as an internal Hint request mode.
+    val hintReq = !io.in_isAcquire && io.in_store
     val inputBase = base(io.in_addr)
     val hits = VecInit((0 until lines).map(i => valid(i) && address(i) === inputBase))
     val hit = hits.asUInt.orR
@@ -137,10 +142,12 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
       (!hit || !reserved(hitLine))
     val needsAcquire = !hit || (io.in_param && permission(hitLine) === stateB)
     val allocate = canTake && io.in_isAcquire && needsAcquire && free.orR
-    val explicitRelease = canTake && !io.in_isAcquire && hit && free.orR &&
+    val explicitRelease = canTake && !hintReq && !io.in_isAcquire && hit && free.orR &&
       (!io.in_param || permission(hitLine) === stateT)
+    val hintAllocate = canTake && hintReq && free.orR
     when(allocate) {
       state(alloc) := sendA
+      slotHint(alloc) := false.B
       reqAddr(alloc) := inputBase
       reqLine(alloc) := hitLine
       hasWay(alloc) := hit
@@ -152,6 +159,18 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
       // Permission-only Grants preserve the existing Branch data.
       when(hit) { grantData(alloc) := data(hitLine).asTypeOf(grantData(alloc)) }
       bufferModified.foreach(m => m(alloc) := Mux(hit, localModified.get(hitLine), false.B))
+    }
+    when(hintAllocate) {
+      state(alloc) := sendA
+      slotHint(alloc) := true.B
+      reqAddr(alloc) := inputBase
+      reqLine(alloc) := hitLine
+      hasWay(alloc) := false.B
+      bufferValid(alloc) := false.B
+      ePending(alloc) := false.B
+      needT(alloc) := false.B
+      grow(alloc) := TLPermissions.NtoB
+      grantBeat(alloc) := 0.U
     }
     when(explicitRelease) {
       releaseState(alloc) := releaseEnqueue
@@ -305,7 +324,9 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
     val aIndexReg = Reg(UInt((log2Ceil(n) max 1).W))
     val aBitsReg = Reg(out.a.bits.cloneType)
     val aIndex = Mux(aLocked, aIndexReg, PriorityEncoder(sendMask))
-    val (_, aMessage) = edge.AcquireBlock(source(aIndex), reqAddr(aIndex), offBits.U, grow(aIndex))
+    val (_, acquireMessage) = edge.AcquireBlock(source(aIndex), reqAddr(aIndex), offBits.U, grow(aIndex))
+    val (_, hintMessage) = edge.Hint(source(aIndex), reqAddr(aIndex), offBits.U, PREFETCH_READ)
+    val aMessage = Mux(slotHint(aIndex), hintMessage, acquireMessage)
     out.a.valid := aLocked || sendMask.orR
     out.a.bits := Mux(aLocked, aBitsReg, aMessage)
     when(out.a.valid && !out.a.ready && !aLocked) {
@@ -313,7 +334,15 @@ class TLMessageGenerator(params: MessageGeneratorParam)(implicit p: Parameters) 
       aIndexReg := aIndex
       aBitsReg := out.a.bits
     }
-    when(out.a.fire) { state(aIndex) := waitD; aLocked := false.B }
+    when(out.a.fire) {
+      when(slotHint(aIndex)) {
+        state(aIndex) := idle
+        slotHint(aIndex) := false.B
+      }.otherwise {
+        state(aIndex) := waitD
+      }
+      aLocked := false.B
+    }
 
     out.d.ready := true.B
     when(out.d.fire && out.d.bits.opcode === TLMessages.ReleaseAck) {

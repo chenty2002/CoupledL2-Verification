@@ -41,7 +41,7 @@ echo "  4: deadlock_v2"; \
 echo "  5: deadlock_v3"; \
 echo "  6: deadlock_v4"; \
 echo "  7: peer_l2_TT-B"; \
-echo "deadlock_v0 uses CoupledL2AsL1. The other cases use Message Generator."; \
+echo "All cases use Message Generator."; \
 echo "Indices 0-7 support VERIFY_MODE=small|large."
 endef
 

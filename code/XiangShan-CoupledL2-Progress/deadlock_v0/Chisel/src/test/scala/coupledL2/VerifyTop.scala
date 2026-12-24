@@ -47,7 +47,7 @@ object VerifyInputMode {
         throw new IllegalArgumentException(
           s"Unsupported $envName=$other, expected 'coupledl2asl1' or 'message_generator'"
         )
-      case None => false
+      case None => true
     }
   }
 }
@@ -222,6 +222,10 @@ class VerifyTop_L2L3L2(useLarge: Boolean = false, useMessageGenerator: Boolean =
     val io = IO(new Bundle {
       val topInputValids = Input(Vec(nrL2, Bool()))
       val topInputRandomAddrs = Input(Vec(nrL2, UInt(24.W)))
+      val msggenRelease = Input(Vec(nrL2, Bool()))
+      val msggenStore = Input(Vec(nrL2, Bool()))
+      val msggenData = Input(Vec(nrL2, UInt((if (useLarge) 512 else 16).W)))
+      val topInputNeedT = Input(Vec(nrL2, Bool()))
     })
 
     coupledL2AsL1.zipWithIndex.foreach { case(l2AsL1, i) =>
@@ -237,18 +241,13 @@ class VerifyTop_L2L3L2(useLarge: Boolean = false, useMessageGenerator: Boolean =
 
     if (useMessageGenerator) {
       messageGenerators.zipWithIndex.foreach { case (msgGen, i) =>
-        msgGen.module.io.in_valid := io.topInputValids(i)
+        msgGen.module.io.in_valid := true.B
         msgGen.module.io.in_addr := io.topInputRandomAddrs(i)
-        msgGen.module.io.in_isAcquire := true.B
-        msgGen.module.io.in_param := false.B
-        msgGen.module.io.in_store := false.B
-        msgGen.module.io.in_data := 0.U
+        msgGen.module.io.in_isAcquire := !io.msggenRelease(i)
+        msgGen.module.io.in_param := io.topInputNeedT(i)
+        msgGen.module.io.in_store := io.msggenStore(i)
+        msgGen.module.io.in_data := io.msggenData(i)
         dontTouch(msgGen.module.io)
-      }
-
-      for (i <- 0 until nrL2) {
-        assume(io.topInputValids(i))
-        assume(io.topInputRandomAddrs(i) === 0.U)
       }
     }
 
